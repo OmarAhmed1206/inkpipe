@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --font-inter: 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
+    --font-mono: 'Cascadia Code', Consolas, ui-monospace, monospace;
+  }
+
+  html {
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    @apply bg-[#f7faf9] text-slate-900 antialiased transition-colors duration-300 dark:bg-[#050d0e] dark:text-slate-100;
+  }
+}
+
+.studio-grid {
+  background-image: radial-gradient(circle, rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .studio-grid {
+  background-image: radial-gradient(circle, rgba(45, 212, 191, 0.09) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.glass-panel {
+  @apply bg-white/85 backdrop-blur-xl border border-slate-200/80 shadow-sm dark:bg-[#0a1618]/80 dark:border-white/[0.08] dark:shadow-none;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-slate-300/80 dark:bg-slate-700/80 rounded-full;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-slate-400 dark:bg-slate-600;
+}

@@ -1,0 +1,548 @@
+"use client";
+
+import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { zipSync } from "fflate";
+import { type PipelineNode } from "./recipes";
+import { todayStamp } from "./utils";
+
+const MM_TO_PT = 2.8346456693;
+
+function hexToRgb(hex: string) {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return rgb(0.05, 0.46, 0.43);
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return rgb(r, g, b);
+}
+
+function parsePageRange(range: string, total: number, mode: string): number[] {
+  if (mode === "odd") return Array.from({ length: total }, (_, i) => i).filter((i) => i % 2 === 0);
+  if (mode === "even") return Array.from({ length: total }, (_, i) => i).filter((i) => i % 2 === 1);
+  if (mode === "all" || range.trim().toLowerCase() === "all" || range.trim() === "") {
+    return Array.from({ length: total }, (_, i) => i);
+  }
+  const indices = new Set<number>();
+  for (const part of range.split(",")) {
+    const p = part.trim();
+    if (!p) continue;
+    if (p.includes("-")) {
+      const [aStr, bStr] = p.split("-");
+      const a = Math.max(1, parseInt(aStr, 10) || 1);
+      const b = Math.min(total, parseInt(bStr, 10) || total);
+      for (let i = a; i <= b; i++) indices.add(i - 1);
+    } else {
+      const n = parseInt(p, 10);
+      if (n >= 1 && n <= total) indices.add(n - 1);
+    }
+  }
+  return indices.size > 0 ? Array.from(indices).sort((a, b) => a - b) : [0];
+}
+
+function applyTemplate(
+  template: string,
+  vars: { name: string; index: number; pages: number }
+): string {
+  const base = vars.name.replace(/\.pdf$/i, "");
+  return template
+    .replaceAll("{{name}}", base)
+    .replaceAll("{{date}}", todayStamp())
+    .replaceAll("{{index}}", String(vars.index + 1).padStart(2, "0"))
+    .replaceAll("{{pages}}", String(vars.pages))
+    .replace(/[<>:"/\\|?*]+/g, "_");
+}
+
+export interface InputPdfFile {
+  id: string;
+  name: string;
+  size: number;
+  bytes: Uint8Array;
+  pageCount: number;
+}
+
+export interface OutputPdfFile {
+  name: string;
+  bytes: Uint8Array;
+  pageCount: number;
+}
+
+export interface RunLogEntry {
+  nodeId: string;
+  label: string;
+  ms: number;
+  detail: string;
+}
+
+export interface PipelineRunResult {
+  outputs: OutputPdfFile[];
+  logs: RunLogEntry[];
+  totalMs: number;
+  bytesProcessed: number;
+  zipBytes: Uint8Array | null;
+}
+
+export async function generateDemoPdfs(): Promise<InputPdfFile[]> {
+  const specs = [
+    {
+      name: "Invoice_2041_Acme.pdf",
+      title: "INVOICE #2041",
+      subtitle: "Acme Creative Studio · Billed to: Client Alpha",
+      lines: [
+        "Date Issued: 2026-12-20    Due Date: 2027-01-05",
+        "Item 01 — Product Design Sprint                $1,400.00",
+        "Item 02 — Interactive Prototype                $  850.00",
+        "Item 03 — Design System Documentation          $  450.00",
+        "--------------------------------------------------------",
+        "TOTAL DUE:                                     $2,700.00",
+      ],
+      pages: 2,
+      accent: [0.05, 0.58, 0.53] as [number, number, number],
+    },
+    {
+      name: "Lab_Report_CSE311.pdf",
+      title: "LAB REPORT · CSE311",
+      subtitle: "Algorithms & Dynamic Programming — Ain Shams University",
+      lines: [
+        "Topic: Content-Aware Image Resizing (Seam Carving DAG)",
+        "Status: Draft ready for final formatting and page numbers.",
+        "",
+        "1. Energy Function Evaluation across RGB gradients",
+        "2. Topological Shortest Path in Directed Acyclic Graph",
+        "3. Time Complexity Analysis: O(W × H) per seam",
+      ],
+      pages: 2,
+      accent: [0.31, 0.27, 0.90] as [number, number, number],
+    },
+  ];
+
+  const results: InputPdfFile[] = [];
+
+  for (const spec of specs) {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+
+    for (let p = 0; p < spec.pages; p++) {
+      const page = doc.addPage([595.28, 841.89]);
+      const { width, height } = page.getSize();
+
+      page.drawRectangle({
+        x: 42,
+        y: height - 115,
+        width: width - 84,
+        height: 62,
+        color: rgb(spec.accent[0], spec.accent[1], spec.accent[2]),
+        opacity: 0.1,
+      });
+      page.drawRectangle({
+        x: 42,
+        y: height - 115,
+        width: 5,
+        height: 62,
+        color: rgb(spec.accent[0], spec.accent[1], spec.accent[2]),
+      });
+      page.drawText(`${spec.title}${p > 0 ? " (Continued)" : ""}`, {
+        x: 58,
+        y: height - 80,
+        size: 19,
+        font: bold,
+        color: rgb(0.08, 0.12, 0.18),
+      });
+      page.drawText(spec.subtitle, {
+        x: 58,
+        y: height - 101,
+        size: 10.5,
+        font,
+        color: rgb(0.32, 0.38, 0.45),
+      });
+
+      let y = height - 160;
+      const bodyLines =
+        p === 0
+          ? spec.lines
+          : [
+              `Appendix / Sheet ${p + 1} — Verification Notes`,
+              "",
+              "This sample page exists so you can test splitting,",
+              "cover sheets, sequential Bates IDs, page reversing,",
+              "stamps, watermarks, and batch renaming locally.",
+            ];
+      for (const line of bodyLines) {
+        page.drawText(line, {
+          x: 50,
+          y,
+          size: 11.5,
+          font: line.startsWith("TOTAL") ? bold : font,
+          color: rgb(0.15, 0.2, 0.28),
+        });
+        y -= 24;
+      }
+
+      page.drawLine({
+        start: { x: 42, y: 62 },
+        end: { x: width - 42, y: 62 },
+        thickness: 0.6,
+        color: rgb(0.82, 0.85, 0.89),
+      });
+    }
+
+    const bytes = await doc.save();
+    results.push({
+      id: `demo_${Math.random().toString(36).slice(2, 8)}`,
+      name: spec.name,
+      size: bytes.byteLength,
+      bytes,
+      pageCount: spec.pages,
+    });
+  }
+
+  return results;
+}
+
+export async function runPipeline(
+  files: InputPdfFile[],
+  nodes: PipelineNode[],
+  onStep?: (nodeId: string, state: "running" | "done") => void
+): Promise<PipelineRunResult> {
+  const startAll = performance.now();
+  const activeNodes = nodes.filter((n) => n.enabled);
+  const logs: RunLogEntry[] = [];
+  const bytesProcessed = files.reduce((acc, f) => acc + f.size, 0);
+
+  let working: { name: string; doc: PDFDocument }[] = [];
+  for (const f of files) {
+    const doc = await PDFDocument.load(f.bytes, { ignoreEncryption: true });
+    working.push({ name: f.name, doc });
+  }
+
+  for (const node of activeNodes) {
+    onStep?.(node.id, "running");
+    const t0 = performance.now();
+    let detail = "";
+
+    await new Promise((r) => setTimeout(r, 75));
+
+    if (node.type === "split") {
+      const everyN = Math.max(1, Number(node.config.everyNPages ?? 1));
+      const next: { name: string; doc: PDFDocument }[] = [];
+      for (const item of working) {
+        const total = item.doc.getPageCount();
+        const base = item.name.replace(/\.pdf$/i, "");
+        let part = 1;
+        for (let start = 0; start < total; start += everyN) {
+          const end = Math.min(total, start + everyN);
+          const indices = Array.from({ length: end - start }, (_, k) => start + k);
+          const out = await PDFDocument.create();
+          const copied = await out.copyPages(item.doc, indices);
+          copied.forEach((p) => out.addPage(p));
+          next.push({ name: `${base}_part${String(part).padStart(2, "0")}.pdf`, doc: out });
+          part++;
+        }
+      }
+      working = next;
+      detail = `Split into ${working.length} file(s) (every ${everyN} page${everyN > 1 ? "s" : ""})`;
+    } else if (node.type === "reorder") {
+      const action = String(node.config.action ?? "reverse");
+      const next: { name: string; doc: PDFDocument }[] = [];
+      for (const item of working) {
+        const total = item.doc.getPageCount();
+        let indices = Array.from({ length: total }, (_, i) => i);
+        if (action === "reverse") {
+          indices = indices.reverse();
+        } else if (action === "dropLast" && total > 1) {
+          indices = indices.slice(0, total - 1);
+        } else if (action === "dropFirst" && total > 1) {
+          indices = indices.slice(1);
+        }
+        const out = await PDFDocument.create();
+        const copied = await out.copyPages(item.doc, indices);
+        copied.forEach((p) => out.addPage(p));
+        next.push({ name: item.name, doc: out });
+      }
+      working = next;
+      detail = `Reordered pages (${action})`;
+    } else if (node.type === "twoUp") {
+      const dividerLine = Boolean(node.config.dividerLine ?? true);
+      const next: { name: string; doc: PDFDocument }[] = [];
+      for (const item of working) {
+        const srcPages = item.doc.getPages();
+        const out = await PDFDocument.create();
+        const embedded = await out.embedPages(srcPages);
+        const sheetW = 841.89; // Landscape A4 width
+        const sheetH = 595.28; // Landscape A4 height
+        const margin = 20;
+        const gap = 16;
+        const slotW = (sheetW - margin * 2 - gap) / 2;
+        const slotH = sheetH - margin * 2;
+
+        for (let i = 0; i < embedded.length; i += 2) {
+          const sheet = out.addPage([sheetW, sheetH]);
+          for (let col = 0; col < 2; col++) {
+            const ep = embedded[i + col];
+            if (!ep) continue;
+            const scale = Math.min(slotW / ep.width, slotH / ep.height);
+            const drawW = ep.width * scale;
+            const drawH = ep.height * scale;
+            const slotX = margin + col * (slotW + gap);
+            const x = slotX + (slotW - drawW) / 2;
+            const y = margin + (slotH - drawH) / 2;
+            sheet.drawPage(ep, { x, y, width: drawW, height: drawH });
+          }
+          if (dividerLine) {
+            sheet.drawLine({
+              start: { x: sheetW / 2, y: margin },
+              end: { x: sheetW / 2, y: sheetH - margin },
+              thickness: 0.7,
+              color: rgb(0.82, 0.85, 0.89),
+            });
+          }
+        }
+        next.push({ name: item.name, doc: out });
+      }
+      working = next;
+      detail = `Packed 2 pages per landscape sheet`;
+    } else if (node.type === "coverPage") {
+      const title = String(node.config.title ?? "DOCUMENT REPORT").replaceAll("{{date}}", todayStamp());
+      const subtitle = String(node.config.subtitle ?? "").replaceAll("{{date}}", todayStamp());
+      const author = String(node.config.author ?? "").replaceAll("{{date}}", todayStamp());
+      const accent = hexToRgb(String(node.config.accentColor ?? "#0d9488"));
+
+      const next: { name: string; doc: PDFDocument }[] = [];
+      for (const item of working) {
+        const out = await PDFDocument.create();
+        const cover = out.addPage([595.28, 841.89]);
+        const { width, height } = cover.getSize();
+        const font = await out.embedFont(StandardFonts.Helvetica);
+        const bold = await out.embedFont(StandardFonts.HelveticaBold);
+
+        cover.drawRectangle({ x: 0, y: 0, width: 22, height, color: accent });
+        cover.drawRectangle({ x: 64, y: height - 210, width: 72, height: 5, color: accent });
+        cover.drawText(title, { x: 64, y: height - 260, size: 28, font: bold, color: rgb(0.08, 0.12, 0.18) });
+        if (subtitle) {
+          cover.drawText(subtitle, { x: 64, y: height - 295, size: 14, font, color: rgb(0.35, 0.42, 0.5) });
+        }
+        if (author) {
+          cover.drawText(author, { x: 64, y: 95, size: 11, font: bold, color: rgb(0.25, 0.3, 0.38) });
+        }
+        cover.drawText(`Generated locally · ${todayStamp()}`, {
+          x: 64,
+          y: 74,
+          size: 9,
+          font,
+          color: rgb(0.5, 0.55, 0.62),
+        });
+
+        const copied = await out.copyPages(item.doc, item.doc.getPageIndices());
+        copied.forEach((p) => out.addPage(p));
+        next.push({ name: item.name, doc: out });
+      }
+      working = next;
+      detail = `Prepended cover sheet to ${working.length} file(s)`;
+    } else if (node.type === "batesNumber") {
+      const prefix = String(node.config.prefix ?? "EXH-");
+      let counter = Math.max(1, Number(node.config.startAt ?? 1));
+      const digits = Math.min(8, Math.max(2, Number(node.config.digits ?? 4)));
+      const position = String(node.config.position ?? "top-right");
+
+      let totalStamped = 0;
+      for (const item of working) {
+        const font = await item.doc.embedFont(StandardFonts.CourierBold);
+        item.doc.getPages().forEach((page) => {
+          const label = `${prefix}${String(counter).padStart(digits, "0")}`;
+          const { width, height } = page.getSize();
+          const tw = font.widthOfTextAtSize(label, 10);
+          const x = position.includes("left") ? 28 : width - tw - 28;
+          const y = position.includes("bottom") ? 24 : height - 30;
+          page.drawText(label, { x, y, size: 10, font, color: rgb(0.15, 0.2, 0.28) });
+          counter++;
+          totalStamped++;
+        });
+      }
+      detail = `Stamped ${totalStamped} sequential Bates IDs (${prefix}...)`;
+    } else if (node.type === "filter") {
+      const range = String(node.config.range ?? "all");
+      const mode = String(node.config.mode ?? "all");
+      const next: { name: string; doc: PDFDocument }[] = [];
+      let keptTotal = 0;
+      for (const item of working) {
+        const keep = parsePageRange(range, item.doc.getPageCount(), mode);
+        const out = await PDFDocument.create();
+        const copied = await out.copyPages(item.doc, keep);
+        copied.forEach((p) => out.addPage(p));
+        keptTotal += keep.length;
+        next.push({ name: item.name, doc: out });
+      }
+      working = next;
+      detail = `Kept ${keptTotal} page(s) (${mode === "range" ? range : mode})`;
+    } else if (node.type === "merge") {
+      const merged = await PDFDocument.create();
+      for (const item of working) {
+        const copied = await merged.copyPages(item.doc, item.doc.getPageIndices());
+        copied.forEach((p) => merged.addPage(p));
+      }
+      const outName = applyTemplate(String(node.config.outputName ?? "merged_{{date}}"), {
+        name: working[0]?.name ?? "document",
+        index: 0,
+        pages: merged.getPageCount(),
+      });
+      working = [{ name: `${outName}.pdf`, doc: merged }];
+      detail = `Merged into 1 PDF (${merged.getPageCount()} pages)`;
+    } else if (node.type === "rotate") {
+      const deg = Number(node.config.degrees ?? 90);
+      const applyTo = String(node.config.applyTo ?? "all");
+      let count = 0;
+      for (const item of working) {
+        item.doc.getPages().forEach((page, idx) => {
+          if (applyTo === "first" && idx !== 0) return;
+          const current = page.getRotation().angle;
+          page.setRotation(degrees((current + deg) % 360));
+          count++;
+        });
+      }
+      detail = `Rotated ${count} page(s) by ${deg}°`;
+    } else if (node.type === "stamp") {
+      const rawText = String(node.config.text ?? "APPROVED");
+      const xMm = Number(node.config.xMm ?? 105);
+      const yMm = Number(node.config.yMm ?? 22);
+      const fontSize = Number(node.config.fontSize ?? 13);
+      const color = hexToRgb(String(node.config.color ?? "#0d9488"));
+      const opacity = Number(node.config.opacity ?? 0.92);
+      const applyTo = String(node.config.applyTo ?? "first");
+
+      let stamped = 0;
+      for (let i = 0; i < working.length; i++) {
+        const item = working[i];
+        const font = await item.doc.embedFont(StandardFonts.HelveticaBold);
+        const text = rawText
+          .replaceAll("{{date}}", todayStamp())
+          .replaceAll("{{name}}", item.name.replace(/\.pdf$/i, ""))
+          .replaceAll("{{index}}", String(i + 1).padStart(2, "0"));
+        const pages = item.doc.getPages();
+        pages.forEach((page, pIdx) => {
+          if (applyTo === "first" && pIdx !== 0) return;
+          const { width, height } = page.getSize();
+          const textWidth = font.widthOfTextAtSize(text, fontSize);
+          const x = Math.min(Math.max(8, xMm * MM_TO_PT - textWidth / 2), width - textWidth - 8);
+          const y = Math.min(Math.max(8, height - yMm * MM_TO_PT - fontSize / 2), height - fontSize - 8);
+          page.drawText(text, { x, y, size: fontSize, font, color, opacity });
+          stamped++;
+        });
+      }
+      detail = `Stamped "${rawText.slice(0, 22)}" on ${stamped} page(s)`;
+    } else if (node.type === "watermark") {
+      const text = String(node.config.text ?? "CONFIDENTIAL");
+      const fontSize = Number(node.config.fontSize ?? 46);
+      const opacity = Number(node.config.opacity ?? 0.14);
+      const angle = Number(node.config.angle ?? -38);
+      const color = hexToRgb(String(node.config.color ?? "#dc2626"));
+
+      let marked = 0;
+      for (const item of working) {
+        const font = await item.doc.embedFont(StandardFonts.HelveticaBold);
+        item.doc.getPages().forEach((page) => {
+          const { width, height } = page.getSize();
+          const textWidth = font.widthOfTextAtSize(text, fontSize);
+          page.drawText(text, {
+            x: width / 2 - textWidth * 0.35,
+            y: height / 2 + fontSize * 0.5,
+            size: fontSize,
+            font,
+            color,
+            opacity,
+            rotate: degrees(angle),
+          });
+          marked++;
+        });
+      }
+      detail = `Watermarked ${marked} page(s)`;
+    } else if (node.type === "pageNumbers") {
+      const fmt = String(node.config.format ?? "Page {{page}} of {{total}}");
+      const position = String(node.config.position ?? "bottom-center");
+      const fontSize = Number(node.config.fontSize ?? 9);
+      const marginMm = Number(node.config.marginMm ?? 11);
+
+      let numbered = 0;
+      for (const item of working) {
+        const font = await item.doc.embedFont(StandardFonts.Helvetica);
+        const pages = item.doc.getPages();
+        const total = pages.length;
+        pages.forEach((page, idx) => {
+          const label = fmt
+            .replaceAll("{{page}}", String(idx + 1))
+            .replaceAll("{{total}}", String(total));
+          const { width } = page.getSize();
+          const tw = font.widthOfTextAtSize(label, fontSize);
+          const marginPt = marginMm * MM_TO_PT;
+          const x =
+            position === "bottom-left"
+              ? marginPt
+              : position === "bottom-right"
+              ? width - tw - marginPt
+              : (width - tw) / 2;
+          page.drawText(label, {
+            x,
+            y: marginPt,
+            size: fontSize,
+            font,
+            color: rgb(0.35, 0.4, 0.48),
+          });
+          numbered++;
+        });
+      }
+      detail = `Numbered ${numbered} page(s) (${position})`;
+    } else if (node.type === "metadata") {
+      const stripAll = Boolean(node.config.stripAll ?? true);
+      const title = String(node.config.title ?? "").trim();
+      for (const item of working) {
+        if (stripAll) {
+          item.doc.setAuthor("");
+          item.doc.setCreator("Inkpipe Local Studio");
+          item.doc.setProducer("Inkpipe Local Studio");
+          item.doc.setSubject("");
+          item.doc.setKeywords([]);
+        }
+        if (title) item.doc.setTitle(title);
+      }
+      detail = `Cleaned metadata on ${working.length} file(s)`;
+    } else if (node.type === "rename") {
+      const tpl = String(node.config.template ?? "{{date}}_{{name}}");
+      working = working.map((item, idx) => {
+        const renamed = applyTemplate(tpl, {
+          name: item.name,
+          index: idx,
+          pages: item.doc.getPageCount(),
+        });
+        return { ...item, name: renamed.endsWith(".pdf") ? renamed : `${renamed}.pdf` };
+      });
+      detail = `Renamed ${working.length} file(s)`;
+    }
+
+    const ms = Math.round(performance.now() - t0);
+    logs.push({ nodeId: node.id, label: node.label, ms, detail });
+    onStep?.(node.id, "done");
+  }
+
+  const outputs: OutputPdfFile[] = [];
+  for (const item of working) {
+    const bytes = await item.doc.save();
+    outputs.push({ name: item.name, bytes, pageCount: item.doc.getPageCount() });
+  }
+
+  let zipBytes: Uint8Array | null = null;
+  if (outputs.length > 1) {
+    const zipMap: Record<string, Uint8Array> = {};
+    outputs.forEach((o, idx) => {
+      const uniqueName = zipMap[o.name] ? `${idx + 1}_${o.name}` : o.name;
+      zipMap[uniqueName] = o.bytes;
+    });
+    zipBytes = zipSync(zipMap, { level: 6 });
+  }
+
+  return {
+    outputs,
+    logs,
+    totalMs: Math.round(performance.now() - startAll),
+    bytesProcessed,
+    zipBytes,
+  };
+}
