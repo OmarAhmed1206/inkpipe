@@ -84,9 +84,9 @@ def validate_real_email(raw_email: str) -> str:
 def send_email(to_email: str, subject: str, html_body: str, text_body: str) -> bool:
     """
     Sends transactional emails via Resend API or SMTP when configured.
-    In local development without email credentials, logs clearly and returns False.
+    Falls back to SMTP if Resend returns 403 (e.g. unverified domain restriction).
     """
-    if RESEND_API_KEY:
+    if RESEND_API_KEY and not (SMTP_HOST and "onboarding@resend.dev" in EMAIL_FROM):
         try:
             resp = httpx.post(
                 "https://api.resend.com/emails",
@@ -100,20 +100,22 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str) -> b
                 },
                 timeout=8.0,
             )
-            return resp.status_code in (200, 201)
+            if resp.status_code in (200, 201):
+                return True
+            logger.error("Resend rejected email (%s): %s", resp.status_code, resp.text)
         except Exception as exc:
             logger.error("Resend email failed: %s", exc)
-            return False
 
     if SMTP_HOST and SMTP_USER and SMTP_PASS:
         try:
+            from_addr = EMAIL_FROM if "onboarding@resend.dev" not in EMAIL_FROM else f"Inkpipe <{SMTP_USER}>"
             msg = EmailMessage()
             msg["Subject"] = subject
-            msg["From"] = EMAIL_FROM
+            msg["From"] = from_addr
             msg["To"] = to_email
             msg.set_content(text_body)
             msg.add_alternative(html_body, subtype="html")
-            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=8) as server:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
                 server.starttls()
                 server.login(SMTP_USER, SMTP_PASS)
                 server.send_message(msg)
