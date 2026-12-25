@@ -685,7 +685,7 @@ function AccountInner() {
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                 {providers.map((prov) => (
                   <div
                     key={prov.id}
@@ -703,7 +703,7 @@ function AccountInner() {
                               : "bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-400"
                           }`}
                         >
-                          {prov.configured ? "Live Ready" : "Needs API Keys"}
+                          {prov.configured ? "Live Ready" : "Setup Pending"}
                         </span>
                       </div>
                       <div className="mt-1 text-[10.5px] font-semibold text-teal-600 dark:text-teal-300">
@@ -724,34 +724,11 @@ function AccountInner() {
                       onClick={() => handleCheckout(prov.id)}
                       className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-600 py-2 text-xs font-extrabold text-white transition hover:bg-teal-500"
                     >
-                      Pay with {prov.id === "paypal" ? "PayPal" : prov.id === "paymob" ? "Paymob" : "Card / Apple Pay"}
+                      Pay with {prov.id === "paypal" ? "PayPal" : "Paymob"}
                       <ExternalLink className="h-3 w-3" />
                     </button>
                   </div>
                 ))}
-              </div>
-
-              {/* Local Test Mode Plan Switcher */}
-              <div className="mt-5 border-t border-slate-200 pt-4 dark:border-white/10">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  Local Test Mode (No money charged — disabled automatically in production):
-                </div>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {(["free", "pro", "team"] as const).map((p) => (
-                    <button
-                      key={p}
-                      onClick={() => handleSimulatePlan(p)}
-                      className={`rounded-xl border px-4 py-1.5 text-xs font-extrabold uppercase transition ${
-                        user.plan === p
-                          ? "border-teal-500 bg-teal-500/15 text-teal-700 dark:text-teal-300"
-                          : "border-slate-200 bg-white text-slate-600 hover:border-teal-500/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
-                      }`}
-                    >
-                      {p} {user.plan === p ? "(Current)" : ""}
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
 

@@ -191,17 +191,12 @@ export default function PricingPage() {
           <h2 className="mb-4 text-center text-lg font-black text-slate-900 dark:text-white">
             Supported Payment Methods
           </h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {[
               {
                 icon: Wallet,
                 title: "PayPal (Global USD)",
-                desc: "Pay safely with your PayPal balance, linked bank account, or card—zero card numbers shared with Inkpipe.",
-              },
-              {
-                icon: Globe,
-                title: "Cards & Wallets (LemonSqueezy)",
-                desc: "Instant checkout with Visa, Mastercard, Apple Pay, Google Pay, and automated global VAT invoices.",
+                desc: "Pay safely with your PayPal balance, linked bank account, or Visa/Mastercard—zero card numbers shared with Inkpipe.",
               },
               {
                 icon: CreditCard,

@@ -104,13 +104,6 @@ def list_payment_providers():
                 "configured": bool(PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET),
             },
             {
-                "id": "lemonsqueezy",
-                "name": "Cards & Wallets (LemonSqueezy)",
-                "methods": ["Visa", "Mastercard", "Apple Pay", "Google Pay", "PayPal"],
-                "regions": "Global (USD · handles VAT automatically)",
-                "configured": bool(LEMONSQUEEZY_PRO_CHECKOUT_URL),
-            },
-            {
                 "id": "paymob",
                 "name": "Egypt Local Pay (Paymob)",
                 "methods": ["Egyptian Cards", "Meeza", "Vodafone / Orange Cash", "InstaPay"],
