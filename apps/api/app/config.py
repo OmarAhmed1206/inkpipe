@@ -15,8 +15,9 @@ FRONTEND_ORIGINS = [
     if o.strip()
 ]
 
-# Email delivery (Resend or SMTP)
+# Email delivery (Resend, Brevo HTTPS API, or SMTP)
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
 EMAIL_FROM = os.getenv("EMAIL_FROM", "Inkpipe <no-reply@inkpipe.app>")
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

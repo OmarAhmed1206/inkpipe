@@ -7,6 +7,7 @@ import httpx
 from email_validator import EmailNotValidError, validate_email
 
 from .config import (
+    BREVO_API_KEY,
     EMAIL_FROM,
     ENV,
     RESEND_API_KEY,
@@ -83,10 +84,10 @@ def validate_real_email(raw_email: str) -> str:
 
 def send_email(to_email: str, subject: str, html_body: str, text_body: str) -> bool:
     """
-    Sends transactional emails via Resend API or SMTP when configured.
-    Falls back to SMTP if Resend returns 403 (e.g. unverified domain restriction).
+    Sends transactional emails via Resend (HTTPS), Brevo (HTTPS), or SMTP.
+    Uses HTTPS (port 443) providers first because Render Free blocks raw SMTP ports (587/465).
     """
-    if RESEND_API_KEY and not (SMTP_HOST and "onboarding@resend.dev" in EMAIL_FROM):
+    if RESEND_API_KEY and "onboarding@resend.dev" not in EMAIL_FROM:
         try:
             resp = httpx.post(
                 "https://api.resend.com/emails",
@@ -105,6 +106,27 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str) -> b
             logger.error("Resend rejected email (%s): %s", resp.status_code, resp.text)
         except Exception as exc:
             logger.error("Resend email failed: %s", exc)
+
+    if BREVO_API_KEY:
+        try:
+            sender_email = SMTP_USER or (EMAIL_FROM.split("<")[-1].rstrip(">").strip() if "@" in EMAIL_FROM else "")
+            resp = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
+                json={
+                    "sender": {"name": "Inkpipe", "email": sender_email},
+                    "to": [{"email": to_email}],
+                    "subject": subject,
+                    "htmlContent": html_body,
+                    "textContent": text_body,
+                },
+                timeout=8.0,
+            )
+            if resp.status_code in (200, 201, 202):
+                return True
+            logger.error("Brevo rejected email (%s): %s", resp.status_code, resp.text)
+        except Exception as exc:
+            logger.error("Brevo email failed: %s", exc)
 
     if SMTP_HOST and SMTP_USER and SMTP_PASS:
         try:
