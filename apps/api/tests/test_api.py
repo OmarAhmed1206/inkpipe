@@ -39,10 +39,10 @@ def test_real_email_mx_and_disposable_blocking():
         )
         assert bad_disp.status_code == 400
 
-        # Non-existent fake domain blocked via DNS MX
+        # Non-existent fake domain blocked via DNS MX (.invalid is RFC-reserved NXDOMAIN)
         bad_domain = client.post(
             "/v1/auth/signup",
-            json={"email": "user@nonexistent-domain-xyz-991122.com", "password": "password123"},
+            json={"email": "user@doesnotexist.invalid", "password": "password123"},
         )
         assert bad_domain.status_code == 400
 
