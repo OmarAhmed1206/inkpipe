@@ -75,16 +75,44 @@ describe("Inkpipe PDF Engine — All 12 Tools", () => {
     expect(outDoc.getAuthor() ?? "").toBe("");
   });
 
-  it("merges two 2-page PDFs into a single 4-page PDF", async () => {
+  it("merges two 2-page PDFs into a single 4-page PDF (append + interleave + oddEven)", async () => {
     const demos = await generateDemoPdfs();
     const merge = makeNode("merge");
-    merge.config = { outputName: "Combined_Test" };
+    merge.config = { mergeMode: "append", outputName: "Combined_Test" };
 
     const res = await runPipeline(demos, [merge]);
     expect(res.outputs).toHaveLength(1);
     expect(res.outputs[0].name).toBe("Combined_Test.pdf");
     expect(res.outputs[0].pageCount).toBe(4);
     expect(res.zipBytes).toBeNull();
+
+    const interleave = makeNode("merge");
+    interleave.config = { mergeMode: "interleave", outputName: "Zipper_Test" };
+    const resInt = await runPipeline(demos, [interleave]);
+    expect(resInt.outputs[0].pageCount).toBe(4);
+
+    const oddEven = makeNode("merge");
+    oddEven.config = { mergeMode: "oddEven", outputName: "OddEven_Test" };
+    const resOE = await runPipeline(demos, [oddEven]);
+    expect(resOE.outputs[0].pageCount).toBe(2); // 1 odd from PDF1 + 1 even from PDF2
+  });
+
+  it("imposes a foldable booklet, generates an auto Table of Contents, and applies black-out redaction", async () => {
+    const demos = await generateDemoPdfs();
+
+    const booklet = makeNode("booklet");
+    const resBooklet = await runPipeline([demos[0]], [booklet]);
+    expect(resBooklet.outputs[0].pageCount).toBe(2); // 4-page padded spread = 2 landscape sheets
+
+    const toc = makeNode("toc");
+    const resToc = await runPipeline(demos, [toc]);
+    expect(resToc.outputs).toHaveLength(1);
+    expect(resToc.outputs[0].pageCount).toBe(5); // 1 TOC page + 4 content pages
+
+    const redact = makeNode("redact");
+    redact.config = { xMm: 105, yMm: 80, widthMm: 60, heightMm: 12, applyTo: "all" };
+    const resRedact = await runPipeline([demos[0]], [redact]);
+    expect(resRedact.logs[0].detail).toContain("2 page(s)");
   });
 
   it("applies stamp, watermark, pageNumbers, and dynamic rename + builds valid ZIP", async () => {

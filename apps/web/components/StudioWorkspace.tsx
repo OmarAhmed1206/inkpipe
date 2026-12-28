@@ -38,6 +38,9 @@ import {
   ArrowUpDown,
   Crown,
   Columns2,
+  BookOpenCheck,
+  EyeOff,
+  ListTree,
 } from "lucide-react";
 import { Navbar } from "./Navbar";
 import { Footer } from "./Footer";
@@ -64,8 +67,11 @@ const NODE_ICONS: Record<NodeType, React.ComponentType<{ className?: string }>> 
   split: Scissors,
   reorder: ArrowUpDown,
   twoUp: Columns2,
+  booklet: BookOpenCheck,
   coverPage: BookOpen,
+  toc: ListTree,
   stamp: Stamp,
+  redact: EyeOff,
   watermark: Droplets,
   pageNumbers: Hash,
   batesNumber: ListOrdered,
@@ -1101,8 +1107,16 @@ function summarizeNodeFriendly(node: PipelineNode): string {
         : "Removes first page";
     case "twoUp":
       return "Packs 2 pages side-by-side per landscape sheet";
+    case "booklet":
+      return "Arranges pages into a printable foldable booklet";
+    case "toc":
+      return `Generates "${String(node.config.heading ?? "TABLE OF CONTENTS")}" index page`;
+    case "redact":
+      return `Covers sensitive text (${node.config.applyTo === "all" ? "every page" : "page 1"})`;
     case "stamp":
-      return `Writes "${previewTokens(String(node.config.text ?? ""))}"`;
+      return `Writes "${previewTokens(String(node.config.text ?? ""))}" (${
+        node.config.applyTo === "all" ? "every page" : "page 1 only"
+      })`;
     case "watermark":
       return `"${String(node.config.text ?? "")}" across center`;
     case "pageNumbers":
@@ -1119,8 +1133,22 @@ function summarizeNodeFriendly(node: PipelineNode): string {
       return node.config.title
         ? `Clears author & sets title "${node.config.title}"`
         : "Erases hidden author & software info";
-    case "merge":
-      return `Combines into ${previewTokens(String(node.config.outputName ?? "merged"))}.pdf`;
+    case "merge": {
+      const m = String(node.config.mergeMode ?? "append");
+      const modeLabel =
+        m === "interleave"
+          ? "1-by-1 alternating"
+          : m === "reverseSecond"
+          ? "duplex zipper"
+          : m === "oddEven"
+          ? "odd + even"
+          : m === "oddOnly"
+          ? "odd pages"
+          : m === "evenOnly"
+          ? "even pages"
+          : "normal";
+      return `Merges (${modeLabel}) into ${previewTokens(String(node.config.outputName ?? "merged"))}.pdf`;
+    }
     case "rename":
       return `Saves as ${previewTokens(String(node.config.template ?? ""))}.pdf`;
     default:
@@ -1212,6 +1240,98 @@ function NodeInspector({
           />
           Draw a subtle center divider line between the 2 pages
         </label>
+      )}
+
+      {node.type === "booklet" && (
+        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={Boolean(node.config.dividerLine ?? false)}
+            onChange={(e) => onChange("dividerLine", e.target.checked)}
+            className="accent-teal-500"
+          />
+          Draw a subtle center fold line between pages
+        </label>
+      )}
+
+      {node.type === "toc" && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Index Page Heading</label>
+            <input
+              className={inputCls}
+              value={String(node.config.heading ?? "TABLE OF CONTENTS")}
+              onChange={(e) => onChange("heading", e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Accent</label>
+            <input
+              type="color"
+              className="h-8 w-full cursor-pointer rounded-xl border border-slate-200 bg-transparent dark:border-white/10"
+              value={String(node.config.accentColor ?? "#0d9488")}
+              onChange={(e) => onChange("accentColor", e.target.value)}
+            />
+          </div>
+        </div>
+      )}
+
+      {node.type === "redact" && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div>
+              <label className={labelCls}>From Left (mm)</label>
+              <input
+                type="number"
+                className={inputCls}
+                value={Number(node.config.xMm ?? 105)}
+                onChange={(e) => onChange("xMm", Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>From Top (mm)</label>
+              <input
+                type="number"
+                className={inputCls}
+                value={Number(node.config.yMm ?? 80)}
+                onChange={(e) => onChange("yMm", Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Width (mm)</label>
+              <input
+                type="number"
+                min="8"
+                max="190"
+                className={inputCls}
+                value={Number(node.config.widthMm ?? 60)}
+                onChange={(e) => onChange("widthMm", Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Height (mm)</label>
+              <input
+                type="number"
+                min="4"
+                max="150"
+                className={inputCls}
+                value={Number(node.config.heightMm ?? 12)}
+                onChange={(e) => onChange("heightMm", Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Apply Black-Out Box To</label>
+            <select
+              className={inputCls}
+              value={String(node.config.applyTo ?? "first")}
+              onChange={(e) => onChange("applyTo", e.target.value)}
+            >
+              <option value="first">First page only</option>
+              <option value="all">Every page</option>
+            </select>
+          </div>
+        </div>
       )}
 
       {node.type === "coverPage" && (
@@ -1309,7 +1429,7 @@ function NodeInspector({
               }
             />
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div>
               <label className={labelCls}>From Left (mm)</label>
               <input
@@ -1327,6 +1447,17 @@ function NodeInspector({
                 value={Number(node.config.yMm ?? 22)}
                 onChange={(e) => onChange("yMm", Number(e.target.value))}
               />
+            </div>
+            <div>
+              <label className={labelCls}>Pages</label>
+              <select
+                className={inputCls}
+                value={String(node.config.applyTo ?? "first")}
+                onChange={(e) => onChange("applyTo", e.target.value)}
+              >
+                <option value="first">First page only</option>
+                <option value="all">Every page</option>
+              </select>
             </div>
             <div>
               <label className={labelCls}>Color</label>
@@ -1453,13 +1584,30 @@ function NodeInspector({
       )}
 
       {node.type === "merge" && (
-        <div>
-          <label className={labelCls}>Combined Filename</label>
-          <input
-            className={inputCls}
-            value={String(node.config.outputName ?? "inkpipe_merged_{{date}}")}
-            onChange={(e) => onChange("outputName", e.target.value)}
-          />
+        <div className="space-y-2.5">
+          <div>
+            <label className={labelCls}>How should we merge your PDFs?</label>
+            <select
+              className={inputCls}
+              value={String(node.config.mergeMode ?? "append")}
+              onChange={(e) => onChange("mergeMode", e.target.value)}
+            >
+              <option value="append">Normal Merge (all of PDF 1, then PDF 2)</option>
+              <option value="interleave">Alternate 1-by-1 (P1 of PDF 1, P1 of PDF 2...)</option>
+              <option value="reverseSecond">Double-Sided Scan Fix (1-by-1 + reverse 2nd PDF)</option>
+              <option value="oddEven">Odd pages from 1st PDF + Even pages from 2nd PDF</option>
+              <option value="oddOnly">Odd pages only from each PDF</option>
+              <option value="evenOnly">Even pages only from each PDF</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Combined Filename</label>
+            <input
+              className={inputCls}
+              value={String(node.config.outputName ?? "inkpipe_merged_{{date}}")}
+              onChange={(e) => onChange("outputName", e.target.value)}
+            />
+          </div>
         </div>
       )}
 

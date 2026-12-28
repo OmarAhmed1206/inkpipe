@@ -2,7 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Crosshair, RotateCw, Shield, Layers, FileText, Scissors, ArrowUpDown, Columns2 } from "lucide-react";
+import { Crosshair, RotateCw, Shield, Layers, FileText, Scissors, ArrowUpDown, Columns2, BookOpen } from "lucide-react";
 import { type PipelineNode } from "@/lib/recipes";
 import { todayStamp } from "@/lib/utils";
 
@@ -27,6 +27,7 @@ export function A4Preview({
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
   const stampNodes = nodes.filter((n) => n.type === "stamp" && n.enabled);
+  const redactNodes = nodes.filter((n) => n.type === "redact" && n.enabled);
   const watermarkNodes = nodes.filter((n) => n.type === "watermark" && n.enabled);
   const numberNode = nodes.find((n) => n.type === "pageNumbers" && n.enabled);
   const rotateNode = nodes.find((n) => n.type === "rotate" && n.enabled);
@@ -35,13 +36,15 @@ export function A4Preview({
   const mergeNode = nodes.find((n) => n.type === "merge" && n.enabled);
   const renameNode = nodes.find((n) => n.type === "rename" && n.enabled);
   const coverNode = nodes.find((n) => n.type === "coverPage" && n.enabled);
+  const tocNode = nodes.find((n) => n.type === "toc" && n.enabled);
   const batesNode = nodes.find((n) => n.type === "batesNumber" && n.enabled);
   const splitNode = nodes.find((n) => n.type === "split" && n.enabled);
   const reorderNode = nodes.find((n) => n.type === "reorder" && n.enabled);
   const twoUpNode = nodes.find((n) => n.type === "twoUp" && n.enabled);
+  const bookletNode = nodes.find((n) => n.type === "booklet" && n.enabled);
 
   const rotationDeg = rotateNode ? Number(rotateNode.config.degrees ?? 0) : 0;
-  const activeStamp = stampNodes[0] ?? null;
+  const activeDraggable = stampNodes[0] ?? redactNodes[0] ?? null;
 
   const getBoundsForStamp = (stampId: string) => {
     const sheetEl = sheetRef.current;
@@ -77,6 +80,9 @@ export function A4Preview({
   const computeOutputName = () => {
     if (splitNode) {
       return `${baseFileName}_part01.pdf (+ZIP)`;
+    }
+    if (tocNode) {
+      return `Binder_TOC_${todayStamp()}.pdf`;
     }
     if (mergeNode) {
       return (
@@ -117,7 +123,7 @@ export function A4Preview({
       <div className="mb-3 flex w-full items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
         <span className="flex items-center gap-1.5">
           <Crosshair className="h-3.5 w-3.5 text-teal-500" />
-          {activeStamp ? "Drag or click on page to move stamp" : "Live Document Preview"}
+          {activeDraggable ? "Drag or click on page to position" : "Live Document Preview"}
         </span>
         <div className="flex items-center gap-1.5">
           {rotationDeg !== 0 && (
@@ -150,7 +156,7 @@ export function A4Preview({
           }}
           transition={{ type: "spring", stiffness: 220, damping: 24 }}
           onPointerDown={(e) => {
-            const targetId = draggingId || activeStamp?.id;
+            const targetId = draggingId || activeDraggable?.id;
             if (!targetId) return;
             setDraggingId(targetId);
             updateFromPointer(targetId, e.clientX, e.clientY);
@@ -162,7 +168,7 @@ export function A4Preview({
           onPointerUp={() => setDraggingId(null)}
           onPointerLeave={() => setDraggingId(null)}
           className={`relative aspect-[210/297] w-full select-none overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl shadow-slate-900/15 dark:border-white/20 dark:shadow-black/50 ${
-            activeStamp ? "cursor-crosshair touch-none" : "cursor-default"
+            activeDraggable ? "cursor-crosshair touch-none" : "cursor-default"
           }`}
         >
           {/* Subtle millimeter grid */}
@@ -175,8 +181,31 @@ export function A4Preview({
             }}
           />
 
-          {/* Either Styled Cover Page OR Document Body */}
-          {coverNode ? (
+          {/* Either Styled Cover Page, Auto-TOC, OR Document Body */}
+          {tocNode ? (
+            <div className="pointer-events-none relative p-5 text-slate-800">
+              <div
+                className="mb-3 rounded-lg p-2.5"
+                style={{
+                  backgroundColor: `${String(tocNode.config.accentColor ?? "#0d9488")}18`,
+                  borderLeft: `4px solid ${String(tocNode.config.accentColor ?? "#0d9488")}`,
+                }}
+              >
+                <div className="text-[11px] font-black tracking-tight text-slate-900">
+                  {String(tocNode.config.heading ?? "TABLE OF CONTENTS")}
+                </div>
+                <div className="text-[7px] text-slate-500">Auto-indexed pages · {todayStamp()}</div>
+              </div>
+              <div className="space-y-2 pt-1">
+                {["01. Invoice_2041_Acme", "02. Lab_Report_CSE311"].map((row, idx) => (
+                  <div key={row} className="flex items-center justify-between border-b border-slate-100 pb-1.5 text-[8.5px]">
+                    <span className="font-bold text-slate-700">{row}</span>
+                    <span className="font-mono font-bold text-teal-600">Page {idx === 0 ? 2 : 4}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : coverNode ? (
             <div className="pointer-events-none relative flex h-full flex-col justify-between p-6 text-slate-800">
               <div
                 className="absolute inset-y-0 left-0 w-3"
@@ -313,6 +342,34 @@ export function A4Preview({
             })}
           </AnimatePresence>
 
+          {/* Live Black-Out Redact Boxes */}
+          <AnimatePresence>
+            {redactNodes.map((rd) => {
+              const safeXPct = Math.min(Math.max(0.16, Number(rd.config.xMm ?? 105) / A4_WIDTH_MM), 0.84);
+              const safeYPct = Math.min(Math.max(0.08, Number(rd.config.yMm ?? 80) / A4_HEIGHT_MM), 0.92);
+              const wPct = Math.min(85, Math.max(8, (Number(rd.config.widthMm ?? 60) / A4_WIDTH_MM) * 100));
+              const hPct = Math.min(40, Math.max(2.5, (Number(rd.config.heightMm ?? 12) / A4_HEIGHT_MM) * 100));
+              return (
+                <div
+                  key={rd.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setDraggingId(rd.id);
+                    onSelectNode?.(rd.id);
+                  }}
+                  style={{
+                    left: `${safeXPct * 100}%`,
+                    top: `${safeYPct * 100}%`,
+                    width: `${wPct}%`,
+                    height: `${hPct}%`,
+                    transform: "translate(-50%, -50%)",
+                  }}
+                  className="absolute cursor-grab rounded-sm bg-slate-950 shadow-sm ring-1 ring-amber-400/50 active:cursor-grabbing"
+                />
+              );
+            })}
+          </AnimatePresence>
+
           {/* Live Bates Stamp */}
           <AnimatePresence>
             {batesNode && (
@@ -367,6 +424,11 @@ export function A4Preview({
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px]">
+          {bookletNode && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 px-2 py-0.5 font-bold text-cyan-700 dark:text-cyan-300">
+              <BookOpen className="h-2.5 w-2.5" /> Foldable Booklet
+            </span>
+          )}
           {twoUpNode && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-700 dark:text-emerald-300">
               <Columns2 className="h-2.5 w-2.5" /> 2-Per-Sheet Landscape

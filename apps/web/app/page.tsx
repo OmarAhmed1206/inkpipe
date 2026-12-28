@@ -303,6 +303,74 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Why Choose Us */}
+      <section className="mx-auto w-full max-w-[1280px] px-4 pb-16 sm:px-6">
+        <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 px-3 py-1 text-[11px] font-bold text-teal-700 dark:text-teal-300">
+              Why Choose Inkpipe
+            </span>
+            <h2 className="mt-2.5 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+              Not another slow PDF button grid.
+            </h2>
+            <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
+              Other websites force you to upload private documents, click 5 separate tools one by one,
+              and pay just to do basic jobs. Inkpipe replaces repetitive manual work with one private flow.
+            </p>
+          </div>
+          <Link
+            href="/studio"
+            className="shrink-0 rounded-full border border-teal-500/40 bg-teal-500/10 px-4 py-2 text-xs font-extrabold text-teal-700 transition hover:bg-teal-500/20 dark:text-teal-300"
+          >
+            Try It Live →
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              title: "0 KB Ever Uploaded",
+              badge: "True Privacy",
+              desc: "Contracts, IDs, and invoices stay inside your browser RAM. Even if our servers go offline, your PDFs never leave your PC.",
+            },
+            {
+              title: "Smart Merging & Booklets",
+              badge: "Zero Manual Labor",
+              desc: "Interleave front & back scans 1-by-1, pair odd/even pages, or turn notes into foldable booklets—impossible in Word.",
+            },
+            {
+              title: "One Flow, Infinite Reuse",
+              badge: "Save Hours",
+              desc: "Build your sequence once (Cover Sheet → Bates IDs → Stamp → Rename), save it, or share a 1-click recipe link with your team.",
+            },
+            {
+              title: "Auto Index & Black-Out",
+              badge: "Pro Grade",
+              desc: "Generate a full Table of Contents across 10 merged PDFs or drop black-out redaction boxes right on the live A4 preview.",
+            },
+          ].map((item, i) => (
+            <motion.div
+              key={item.title}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.35, delay: i * 0.06 }}
+              className="glass-panel rounded-3xl p-5"
+            >
+              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                {item.badge}
+              </span>
+              <h3 className="mt-3 text-sm font-extrabold text-slate-900 dark:text-white">
+                {item.title}
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                {item.desc}
+              </p>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
       {/* Starter Recipes */}
       <section className="mx-auto w-full max-w-[1280px] px-4 pb-16 sm:px-6">
         <div className="mb-6 flex items-end justify-between">

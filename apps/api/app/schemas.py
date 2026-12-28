@@ -16,6 +16,9 @@ ALLOWED_NODE_TYPES = {
     "batesNumber",
     "reorder",
     "twoUp",
+    "booklet",
+    "toc",
+    "redact",
 }
 
 

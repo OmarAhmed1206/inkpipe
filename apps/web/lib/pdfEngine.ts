@@ -301,6 +301,144 @@ export async function runPipeline(
       }
       working = next;
       detail = `Packed 2 pages per landscape sheet`;
+    } else if (node.type === "booklet") {
+      const dividerLine = Boolean(node.config.dividerLine ?? false);
+      const next: { name: string; doc: PDFDocument }[] = [];
+      for (const item of working) {
+        const srcPages = item.doc.getPages();
+        const total = srcPages.length;
+        // Pad up to multiple of 4 for true saddle-stitch booklet imposition
+        const paddedTotal = Math.ceil(total / 4) * 4;
+        const out = await PDFDocument.create();
+        const embedded = await out.embedPages(srcPages);
+        const sheetW = 841.89;
+        const sheetH = 595.28;
+        const margin = 20;
+        const gap = 16;
+        const slotW = (sheetW - margin * 2 - gap) / 2;
+        const slotH = sheetH - margin * 2;
+
+        // Build saddle-stitch spreads: (last, first), (second, second-to-last), etc.
+        let left = 0;
+        let right = paddedTotal - 1;
+        let sheetNum = 0;
+        while (left < right) {
+          const sheet = out.addPage([sheetW, sheetH]);
+          const leftPageIdx = sheetNum % 2 === 0 ? right : left;
+          const rightPageIdx = sheetNum % 2 === 0 ? left : right;
+
+          [leftPageIdx, rightPageIdx].forEach((pIdx, col) => {
+            if (pIdx >= embedded.length) return; // Blank padding page
+            const ep = embedded[pIdx];
+            const scale = Math.min(slotW / ep.width, slotH / ep.height);
+            const drawW = ep.width * scale;
+            const drawH = ep.height * scale;
+            const slotX = margin + col * (slotW + gap);
+            sheet.drawPage(ep, {
+              x: slotX + (slotW - drawW) / 2,
+              y: margin + (slotH - drawH) / 2,
+              width: drawW,
+              height: drawH,
+            });
+          });
+
+          if (dividerLine) {
+            sheet.drawLine({
+              start: { x: sheetW / 2, y: margin },
+              end: { x: sheetW / 2, y: sheetH - margin },
+              thickness: 0.6,
+              color: rgb(0.84, 0.87, 0.91),
+            });
+          }
+          left++;
+          right--;
+          sheetNum++;
+        }
+        next.push({ name: item.name, doc: out });
+      }
+      working = next;
+      detail = `Imposed foldable booklet spreads`;
+    } else if (node.type === "toc") {
+      const heading = String(node.config.heading ?? "TABLE OF CONTENTS");
+      const accent = hexToRgb(String(node.config.accentColor ?? "#0d9488"));
+
+      // Combines all documents into a clean binder with a Table of Contents at Page 1
+      const combined = await PDFDocument.create();
+      const tocPage = combined.addPage([595.28, 841.89]);
+      const { width, height } = tocPage.getSize();
+      const font = await combined.embedFont(StandardFonts.Helvetica);
+      const bold = await combined.embedFont(StandardFonts.HelveticaBold);
+
+      tocPage.drawRectangle({ x: 0, y: height - 90, width, height: 90, color: accent, opacity: 0.1 });
+      tocPage.drawRectangle({ x: 0, y: height - 90, width: 6, height: 90, color: accent });
+      tocPage.drawText(heading, { x: 48, y: height - 56, size: 20, font: bold, color: rgb(0.08, 0.12, 0.18) });
+      tocPage.drawText(`Auto-generated index · ${working.length} section(s) · ${todayStamp()}`, {
+        x: 48,
+        y: height - 76,
+        size: 9.5,
+        font,
+        color: rgb(0.4, 0.46, 0.54),
+      });
+
+      let currentStartPage = 2;
+      let rowY = height - 135;
+      for (let i = 0; i < working.length; i++) {
+        const item = working[i];
+        const count = item.doc.getPageCount();
+        const label = `${String(i + 1).padStart(2, "0")}.  ${item.name.replace(/\.pdf$/i, "")}`;
+        const pageStr = `Page ${currentStartPage} (${count}p)`;
+        if (rowY > 64) {
+          tocPage.drawText(label.slice(0, 56), {
+            x: 48,
+            y: rowY,
+            size: 11,
+            font: bold,
+            color: rgb(0.14, 0.19, 0.27),
+          });
+          const pw = font.widthOfTextAtSize(pageStr, 10);
+          tocPage.drawText(pageStr, {
+            x: width - pw - 48,
+            y: rowY,
+            size: 10,
+            font,
+            color: accent,
+          });
+          tocPage.drawLine({
+            start: { x: 48, y: rowY - 8 },
+            end: { x: width - 48, y: rowY - 8 },
+            thickness: 0.5,
+            color: rgb(0.88, 0.9, 0.93),
+          });
+          rowY -= 28;
+        }
+        const copied = await combined.copyPages(item.doc, item.doc.getPageIndices());
+        copied.forEach((p) => combined.addPage(p));
+        currentStartPage += count;
+      }
+
+      working = [{ name: `Binder_TOC_${todayStamp()}.pdf`, doc: combined }];
+      detail = `Generated Table of Contents + ${combined.getPageCount() - 1} content page(s)`;
+    } else if (node.type === "redact") {
+      const xMm = Number(node.config.xMm ?? 105);
+      const yMm = Number(node.config.yMm ?? 80);
+      const wMm = Math.max(8, Number(node.config.widthMm ?? 60));
+      const hMm = Math.max(4, Number(node.config.heightMm ?? 12));
+      const applyTo = String(node.config.applyTo ?? "first");
+
+      let boxed = 0;
+      for (const item of working) {
+        item.doc.getPages().forEach((page, pIdx) => {
+          if (applyTo === "first" && pIdx !== 0) return;
+          const { width, height } = page.getSize();
+          const boxW = wMm * MM_TO_PT;
+          const boxH = hMm * MM_TO_PT;
+          const x = Math.min(Math.max(4, xMm * MM_TO_PT - boxW / 2), width - boxW - 4);
+          const y = Math.min(Math.max(4, height - yMm * MM_TO_PT - boxH / 2), height - boxH - 4);
+          page.drawRectangle({ x, y, width: boxW, height: boxH, color: rgb(0.03, 0.04, 0.06) });
+          boxed++;
+        });
+      }
+      detail = `Applied black-out box to ${boxed} page(s)`;
     } else if (node.type === "coverPage") {
       const title = String(node.config.title ?? "DOCUMENT REPORT").replaceAll("{{date}}", todayStamp());
       const subtitle = String(node.config.subtitle ?? "").replaceAll("{{date}}", todayStamp());
@@ -375,18 +513,67 @@ export async function runPipeline(
       working = next;
       detail = `Kept ${keptTotal} page(s) (${mode === "range" ? range : mode})`;
     } else if (node.type === "merge") {
+      const mergeMode = String(node.config.mergeMode ?? "append");
       const merged = await PDFDocument.create();
-      for (const item of working) {
-        const copied = await merged.copyPages(item.doc, item.doc.getPageIndices());
-        copied.forEach((p) => merged.addPage(p));
+
+      if (mergeMode === "interleave" || mergeMode === "reverseSecond") {
+        // Alternate 1 page from each PDF (optional reverse of 2nd PDF for duplex feeders)
+        const queues = working.map((w, idx) => {
+          const indices = w.doc.getPageIndices();
+          return mergeMode === "reverseSecond" && idx === 1 ? indices.reverse() : indices;
+        });
+        const maxLen = Math.max(0, ...queues.map((q) => q.length));
+        for (let p = 0; p < maxLen; p++) {
+          for (let f = 0; f < working.length; f++) {
+            const pageIdx = queues[f][p];
+            if (pageIdx !== undefined) {
+              const [copied] = await merged.copyPages(working[f].doc, [pageIdx]);
+              merged.addPage(copied);
+            }
+          }
+        }
+      } else if (mergeMode === "oddEven") {
+        // Odd pages (1,3,5...) from 1st PDF interleaved with Even pages (2,4,6...) from 2nd PDF (or remaining)
+        const queues = working.map((w, idx) => {
+          const indices = w.doc.getPageIndices();
+          return idx === 0
+            ? indices.filter((i) => i % 2 === 0) // 1-based odd
+            : indices.filter((i) => i % 2 === 1); // 1-based even
+        });
+        const maxLen = Math.max(0, ...queues.map((q) => q.length));
+        for (let p = 0; p < maxLen; p++) {
+          for (let f = 0; f < working.length; f++) {
+            const pageIdx = queues[f][p];
+            if (pageIdx !== undefined) {
+              const [copied] = await merged.copyPages(working[f].doc, [pageIdx]);
+              merged.addPage(copied);
+            }
+          }
+        }
+      } else if (mergeMode === "oddOnly" || mergeMode === "evenOnly") {
+        for (const item of working) {
+          const indices = item.doc.getPageIndices().filter((i) =>
+            mergeMode === "oddOnly" ? i % 2 === 0 : i % 2 === 1
+          );
+          if (indices.length > 0) {
+            const copied = await merged.copyPages(item.doc, indices);
+            copied.forEach((p) => merged.addPage(p));
+          }
+        }
+      } else {
+        for (const item of working) {
+          const copied = await merged.copyPages(item.doc, item.doc.getPageIndices());
+          copied.forEach((p) => merged.addPage(p));
+        }
       }
+
       const outName = applyTemplate(String(node.config.outputName ?? "merged_{{date}}"), {
         name: working[0]?.name ?? "document",
         index: 0,
         pages: merged.getPageCount(),
       });
       working = [{ name: `${outName}.pdf`, doc: merged }];
-      detail = `Merged into 1 PDF (${merged.getPageCount()} pages)`;
+      detail = `Merged (${mergeMode}) into 1 PDF (${merged.getPageCount()} pages)`;
     } else if (node.type === "rotate") {
       const deg = Number(node.config.degrees ?? 90);
       const applyTo = String(node.config.applyTo ?? "all");

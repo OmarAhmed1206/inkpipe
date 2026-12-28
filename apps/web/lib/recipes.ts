@@ -3,8 +3,11 @@ export type NodeType =
   | "split"
   | "reorder"
   | "twoUp"
+  | "booklet"
   | "coverPage"
+  | "toc"
   | "stamp"
+  | "redact"
   | "watermark"
   | "pageNumbers"
   | "batesNumber"
@@ -45,6 +48,51 @@ export const NODE_CATALOG: NodeMeta[] = [
     category: "organize",
     accent: "#0ea5e9",
     defaultConfig: { everyNPages: 1 },
+  },
+  {
+    type: "booklet",
+    label: "Foldable Booklet",
+    shortDesc: "Reorder & pair pages so you can print, fold in half & staple",
+    friendlyExplanation:
+      "Turns any multi-page PDF into a ready-to-print saddle-stitch booklet (pairing last + first pages side-by-side). Print double-sided, fold in half, and you have a neat booklet!",
+    allowMultiple: false,
+    tier: "free",
+    category: "organize",
+    accent: "#06b6d4",
+    defaultConfig: { dividerLine: false },
+  },
+  {
+    type: "toc",
+    label: "Auto Table of Contents",
+    shortDesc: "Generate an index page listing every file & starting page",
+    friendlyExplanation:
+      "When combining multiple reports, lectures, or contracts, automatically builds a crisp Table of Contents page at the front showing each section's exact starting page.",
+    allowMultiple: false,
+    tier: "pro",
+    category: "organize",
+    accent: "#7c3aed",
+    defaultConfig: {
+      heading: "TABLE OF CONTENTS",
+      accentColor: "#0d9488",
+    },
+  },
+  {
+    type: "redact",
+    label: "Black-Out Redact",
+    shortDesc: "Permanently cover sensitive IDs, prices, or phone numbers",
+    friendlyExplanation:
+      "Place solid black-out boxes directly on the live page preview to hide confidential text, signatures, or national IDs before sharing—and add multiple boxes if needed.",
+    allowMultiple: true,
+    tier: "pro",
+    category: "annotate",
+    accent: "#111827",
+    defaultConfig: {
+      xMm: 105,
+      yMm: 80,
+      widthMm: 60,
+      heightMm: 12,
+      applyTo: "first",
+    },
   },
   {
     type: "coverPage",
@@ -197,15 +245,18 @@ export const NODE_CATALOG: NodeMeta[] = [
   },
   {
     type: "merge",
-    label: "Merge All",
-    shortDesc: "Combine all your PDFs into one single file",
+    label: "Merge PDFs",
+    shortDesc: "Combine PDFs normally, 1-by-1 alternating, or odd/even pages",
     friendlyExplanation:
-      "Joins every PDF in your queue back-to-back into a single tidy document.",
+      "Join PDFs your way: normal back-to-back merge, 1-page-from-each alternating (great for double-sided scans), odd pages from PDF 1 + even from PDF 2, or odd/even filters.",
     allowMultiple: false,
     tier: "free",
     category: "organize",
     accent: "#8b5cf6",
-    defaultConfig: { outputName: "inkpipe_merged_{{date}}" },
+    defaultConfig: {
+      mergeMode: "append",
+      outputName: "inkpipe_merged_{{date}}",
+    },
   },
   {
     type: "rename",
@@ -393,6 +444,125 @@ export const PRESET_RECIPES: Recipe[] = [
         label: "Dynamic Rename",
         enabled: true,
         config: { template: "PRINT_2UP_{{name}}" },
+      },
+    ],
+  },
+  {
+    id: "duplex-interleave-merge",
+    slug: "duplex-alternate-merge",
+    title: "Double-Sided Scan Zipper Merge",
+    description: "Scanned front pages in PDF 1 and back pages in PDF 2? Interleaves 1 page from each (reversing PDF 2) into one perfect document.",
+    category: "Personal",
+    tier: "free",
+    timeSaved: "Saves ~25 min",
+    badge: "Free · Scan Saver",
+    runs: "9.4k",
+    nodes: [
+      {
+        type: "merge",
+        label: "Merge PDFs",
+        enabled: true,
+        config: { mergeMode: "reverseSecond", outputName: "Duplex_Fixed_{{date}}" },
+      },
+      {
+        type: "metadata",
+        label: "Clean Metadata",
+        enabled: true,
+        config: { stripAll: true, title: "Combined Duplex Scan" },
+      },
+    ],
+  },
+  {
+    id: "printable-booklet",
+    slug: "foldable-study-booklet",
+    title: "Printable Foldable Study Booklet",
+    description: "Automatically arranges pages for folding in half and stapling—turn messy lecture notes into a pocket booklet.",
+    category: "University",
+    tier: "free",
+    timeSaved: "Saves ~30 min",
+    badge: "Free · Print Magic",
+    runs: "7.8k",
+    nodes: [
+      {
+        type: "booklet",
+        label: "Foldable Booklet",
+        enabled: true,
+        config: { dividerLine: true },
+      },
+      {
+        type: "rename",
+        label: "Dynamic Rename",
+        enabled: true,
+        config: { template: "BOOKLET_{{name}}" },
+      },
+    ],
+  },
+  {
+    id: "pro-binder-toc",
+    slug: "executive-binder-auto-toc",
+    title: "Executive Binder + Auto Table of Contents",
+    description: "Combines multiple reports, builds an automatic Table of Contents page with exact page numbers, and numbers every sheet.",
+    category: "Freelance",
+    tier: "pro",
+    timeSaved: "Saves ~40 min",
+    badge: "Pro · Executive",
+    runs: "6.7k",
+    nodes: [
+      {
+        type: "toc",
+        label: "Auto Table of Contents",
+        enabled: true,
+        config: { heading: "TABLE OF CONTENTS", accentColor: "#0d9488" },
+      },
+      {
+        type: "pageNumbers",
+        label: "Page Numbers",
+        enabled: true,
+        config: {
+          format: "Page {{page}} of {{total}}",
+          position: "bottom-center",
+          fontSize: 9,
+          marginMm: 10,
+        },
+      },
+    ],
+  },
+  {
+    id: "pro-safe-contract-share",
+    slug: "redact-and-clean-contract",
+    title: "Contract Black-Out & Safe Share",
+    description: "Blacks out sensitive pricing or IDs, stamps REVIEWED on every page, and strips hidden author metadata.",
+    category: "Legal",
+    tier: "pro",
+    timeSaved: "Saves ~20 min",
+    badge: "Pro · Privacy Guard",
+    runs: "8.9k",
+    nodes: [
+      {
+        type: "redact",
+        label: "Black-Out Redact",
+        enabled: true,
+        config: { xMm: 105, yMm: 80, widthMm: 64, heightMm: 12, applyTo: "first" },
+      },
+      {
+        type: "stamp",
+        label: "Stamp Text",
+        enabled: true,
+        config: {
+          text: "REDACTED COPY · {{date}}",
+          xMm: 105,
+          yMm: 18,
+          fontSize: 11,
+          color: "#0f766e",
+          opacity: 0.9,
+          applyTo: "all",
+        },
+      },
+      {
+        type: "metadata",
+        label: "Clean Metadata",
+        enabled: true,
+        config: { stripAll: true, title: "Redacted Copy" },
       },
     ],
   },
