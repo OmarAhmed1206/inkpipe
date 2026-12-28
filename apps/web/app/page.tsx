@@ -15,6 +15,10 @@ import {
   Play,
   Layers,
   Zap,
+  Lock,
+  Repeat,
+  Combine,
+  X,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -303,71 +307,131 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Why Choose Us */}
+      {/* Why Choose Us — Highlighted Showcase */}
       <section className="mx-auto w-full max-w-[1280px] px-4 pb-16 sm:px-6">
-        <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 px-3 py-1 text-[11px] font-bold text-teal-700 dark:text-teal-300">
-              Why Choose Inkpipe
-            </span>
-            <h2 className="mt-2.5 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl dark:text-white">
-              Not another slow PDF button grid.
-            </h2>
-            <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
-              Other websites force you to upload private documents, click 5 separate tools one by one,
-              and pay just to do basic jobs. Inkpipe replaces repetitive manual work with one private flow.
-            </p>
-          </div>
-          <Link
-            href="/studio"
-            className="shrink-0 rounded-full border border-teal-500/40 bg-teal-500/10 px-4 py-2 text-xs font-extrabold text-teal-700 transition hover:bg-teal-500/20 dark:text-teal-300"
-          >
-            Try It Live →
-          </Link>
-        </div>
+        <div className="relative overflow-hidden rounded-[2rem] border-2 border-teal-500/35 bg-gradient-to-br from-teal-500/[0.09] via-white/85 to-emerald-500/[0.09] p-6 shadow-2xl shadow-teal-950/10 sm:p-10 dark:border-teal-400/30 dark:from-teal-500/[0.14] dark:via-slate-900/80 dark:to-emerald-500/[0.12] dark:shadow-teal-950/40">
+          {/* Ambient highlight glows */}
+          <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-400/20 blur-3xl dark:bg-teal-400/15" />
+          <div className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-emerald-400/20 blur-3xl dark:bg-emerald-400/15" />
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              title: "0 KB Ever Uploaded",
-              badge: "True Privacy",
-              desc: "Contracts, IDs, and invoices stay inside your browser RAM. Even if our servers go offline, your PDFs never leave your PC.",
-            },
-            {
-              title: "Smart Merging & Booklets",
-              badge: "Zero Manual Labor",
-              desc: "Interleave front & back scans 1-by-1, pair odd/even pages, or turn notes into foldable booklets—impossible in Word.",
-            },
-            {
-              title: "One Flow, Infinite Reuse",
-              badge: "Save Hours",
-              desc: "Build your sequence once (Cover Sheet → Bates IDs → Stamp → Rename), save it, or share a 1-click recipe link with your team.",
-            },
-            {
-              title: "Auto Index & Black-Out",
-              badge: "Pro Grade",
-              desc: "Generate a full Table of Contents across 10 merged PDFs or drop black-out redaction boxes right on the live A4 preview.",
-            },
-          ].map((item, i) => (
-            <motion.div
-              key={item.title}
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.35, delay: i * 0.06 }}
-              className="glass-panel rounded-3xl p-5"
-            >
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                {item.badge}
+          <div className="relative mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/15 px-3.5 py-1 text-[11px] font-black uppercase tracking-wider text-teal-700 shadow-sm dark:text-teal-300">
+                <Sparkles className="h-3.5 w-3.5" /> Why Choose Inkpipe
               </span>
-              <h3 className="mt-3 text-sm font-extrabold text-slate-900 dark:text-white">
-                {item.title}
-              </h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                {item.desc}
+              <h2 className="mt-3 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+                Not another slow PDF button grid.
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                Other websites force you to upload private documents, click 5 separate tools one by one,
+                and pay just to do basic jobs. Inkpipe replaces repetitive manual work with{" "}
+                <strong className="text-slate-900 dark:text-white">one private, reusable flow</strong>.
               </p>
-            </motion.div>
-          ))}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <Link
+                href="/features"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white/80 px-4 py-2 text-xs font-extrabold text-slate-800 transition hover:border-teal-500/50 hover:text-teal-700 dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:text-teal-300"
+              >
+                Explore 16 Tools
+              </Link>
+              <Link
+                href="/studio"
+                className="inline-flex items-center gap-1.5 rounded-full bg-teal-600 px-5 py-2 text-xs font-extrabold text-white shadow-md shadow-teal-600/25 transition hover:bg-teal-500"
+              >
+                Try It Live <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="relative grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                icon: Lock,
+                title: "0 KB Ever Uploaded",
+                badge: "True Privacy",
+                accent: "from-emerald-500/20 to-teal-500/10 text-emerald-700 dark:text-emerald-300",
+                desc: "Contracts, IDs, and invoices stay inside your browser RAM. Even if our servers go offline, your PDFs never leave your PC.",
+              },
+              {
+                icon: Combine,
+                title: "Smart Merging & Booklets",
+                badge: "Zero Manual Labor",
+                accent: "from-teal-500/20 to-cyan-500/10 text-teal-700 dark:text-teal-300",
+                desc: "Interleave front & back scans 1-by-1, pair odd/even pages, or turn notes into foldable booklets—impossible in Word.",
+              },
+              {
+                icon: Repeat,
+                title: "One Flow, Infinite Reuse",
+                badge: "Save Hours",
+                accent: "from-amber-500/20 to-orange-500/10 text-amber-700 dark:text-amber-300",
+                desc: "Build your sequence once (Cover Sheet → Bates IDs → Stamp → Rename), save it, or share a 1-click recipe link with your team.",
+              },
+              {
+                icon: Sparkles,
+                title: "Auto Index & Black-Out",
+                badge: "Pro Grade",
+                accent: "from-indigo-500/20 to-purple-500/10 text-indigo-700 dark:text-indigo-300",
+                desc: "Generate a full Table of Contents across 10 merged PDFs or drop black-out redaction boxes right on the live A4 preview.",
+              },
+            ].map((item, i) => {
+              const Icon = item.icon;
+              return (
+                <motion.div
+                  key={item.title}
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
+                  transition={{ duration: 0.35, delay: i * 0.06 }}
+                  className="group rounded-3xl border border-slate-200/80 bg-white/85 p-5 shadow-sm transition hover:-translate-y-1 hover:border-teal-500/50 hover:shadow-lg dark:border-white/10 dark:bg-slate-900/75 dark:hover:border-teal-400/40"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className={`flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br ${item.accent}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <span className="rounded-full bg-teal-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">
+                      {item.badge}
+                    </span>
+                  </div>
+                  <h3 className="mt-4 text-sm font-extrabold text-slate-900 dark:text-white">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                    {item.desc}
+                  </p>
+                </motion.div>
+              );
+            })}
+          </div>
+
+          {/* Quick Side-by-Side Comparison Strip */}
+          <div className="relative mt-6 grid grid-cols-1 gap-3 rounded-2xl border border-teal-500/20 bg-white/60 p-4 sm:grid-cols-3 dark:border-white/10 dark:bg-slate-950/50">
+            {[
+              {
+                bad: "Upload private PDFs to servers",
+                good: "0 KB uploaded — 100% browser RAM",
+              },
+              {
+                bad: "Click 5 separate tools manually",
+                good: "Chain up to 16 steps in 1 flow",
+              },
+              {
+                bad: "Basic splits locked behind paywalls",
+                good: "11 Free tools + Pro automation",
+              },
+            ].map((row) => (
+              <div key={row.good} className="flex flex-col gap-1 text-xs">
+                <div className="flex items-center gap-1.5 text-slate-400 line-through dark:text-slate-500">
+                  <X className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  <span>{row.bad}</span>
+                </div>
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-emerald-300">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  <span>{row.good}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

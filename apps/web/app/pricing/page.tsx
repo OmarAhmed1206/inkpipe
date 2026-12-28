@@ -11,7 +11,6 @@ import {
   ArrowRight,
   HelpCircle,
   Wallet,
-  Globe,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -25,7 +24,7 @@ export default function PricingPage() {
     {
       id: "free",
       name: "Free",
-      tagline: "Great for occasional everyday PDF cleanups.",
+      tagline: "Great for everyday private PDF cleanups, printing & study packs.",
       price: "$0",
       egp: "0 EGP forever",
       period: "forever",
@@ -34,7 +33,7 @@ export default function PricingPage() {
       href: "/studio",
       features: [
         "100% browser-local (0 KB uploaded)",
-        "All 8 core PDF pipeline blocks",
+        "11 Free tools (Merge modes, Foldable Booklet, 2-Per-Sheet, Stamp, Rotate & more)",
         "Up to 5 PDFs per batch run",
         "Up to 5 pipeline runs per day",
         "Up to 3 cloud-saved recipes",
@@ -44,7 +43,7 @@ export default function PricingPage() {
     {
       id: "pro",
       name: "Pro",
-      tagline: "Built for freelancers, students, HR & daily power users.",
+      tagline: "Built for freelancers, lawyers, HR & heavy daily workflows.",
       price: billing === "yearly" ? "$4" : "$6",
       egp: billing === "yearly" ? "~120 EGP/mo (billed yearly)" : "~149 EGP/mo",
       period: "/ month",
@@ -54,11 +53,11 @@ export default function PricingPage() {
       href: "/account?upgrade=pro",
       features: [
         "Everything in Free, plus:",
+        "5 Pro automation tools (Auto Table of Contents, Black-Out Redact, Split PDF, Cover Sheet, Bates IDs)",
         "Unlimited daily pipeline runs",
         "Big batches: up to 250 PDFs at once",
         "Unlimited cloud-synced recipes",
-        "Save your own logos, stamps & signatures",
-        "Permanent black-out hiding (coming in V2)",
+        "Publish & fork community workflows",
       ],
     },
     {
@@ -72,7 +71,7 @@ export default function PricingPage() {
       cta: "Get Team (5 People)",
       href: "/account?upgrade=team",
       features: [
-        "Pro benefits for 1 owner + 4 teammates",
+        "All Pro features for 1 owner + 4 teammates",
         "One shared library of team recipes",
         "Invite teammates before they even sign up",
         "Add or remove teammates anytime",
@@ -95,12 +94,12 @@ export default function PricingPage() {
           <h1 className="text-4xl font-black tracking-tight text-slate-900 sm:text-5xl dark:text-white">
             Free for quick jobs.{" "}
             <span className="bg-gradient-to-r from-teal-500 to-emerald-400 bg-clip-text text-transparent">
-              Pro for daily speed.
+              Pro for superpowers.
             </span>
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             Your files stay 100% private on your computer on <strong>every plan</strong>—paid plans
-            unlock unlimited daily runs, large batches, cloud sync, and 5-person teams.
+            unlock Pro automation tools, unlimited daily runs, 250-file batches, and 5-person teams.
           </p>
 
           <div className="mt-7 inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-sm dark:border-white/10 dark:bg-slate-900">
@@ -186,7 +185,7 @@ export default function PricingPage() {
           ))}
         </div>
 
-        {/* Payment Methods Showcase */}
+        {/* Supported Payment Methods */}
         <section className="mt-14">
           <h2 className="mb-4 text-center text-lg font-black text-slate-900 dark:text-white">
             Supported Payment Methods
@@ -237,11 +236,11 @@ export default function PricingPage() {
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
             <div>
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                Cancel Anytime · 14-Day Refund
+                14-Day Money-Back Guarantee
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                No lock-in. Cancel in one click whenever you want, and first-time buyers get 14
-                days to request a full refund.
+                Not the right fit? First-time buyers have 14 days to request a full refund—no
+                complicated hoops.
               </p>
             </div>
           </div>
@@ -250,9 +249,9 @@ export default function PricingPage() {
         <div className="mt-8 flex items-center justify-center gap-2 text-center text-xs text-slate-500 dark:text-slate-400">
           <HelpCircle className="h-3.5 w-3.5 text-teal-500" />
           <span>
-            Ready to test or upgrade? Visit your{" "}
-            <Link href="/account" className="font-bold text-teal-600 hover:underline dark:text-teal-300">
-              Account &amp; Billing Page
+            Want to compare all 16 tools first? Visit{" "}
+            <Link href="/features" className="font-bold text-teal-600 hover:underline dark:text-teal-300">
+              Visual Features
             </Link>{" "}
             or read our{" "}
             <Link href="/privacy" className="font-bold text-teal-600 hover:underline dark:text-teal-300">

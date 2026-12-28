@@ -6,18 +6,21 @@ import { Footer } from "@/components/Footer";
 const OPEN_SOURCE = [
   { name: "Next.js", license: "MIT", role: "React framework & static/app routing", url: "https://nextjs.org" },
   { name: "React", license: "MIT", role: "UI rendering & component state", url: "https://react.dev" },
-  { name: "pdf-lib", license: "MIT", role: "In-browser PDF creation, stamping, merging & metadata", url: "https://pdf-lib.js.org" },
+  { name: "pdf-lib", license: "MIT", role: "In-browser PDF creation, merging, booklet imposition, stamping & metadata", url: "https://pdf-lib.js.org" },
   { name: "fflate", license: "MIT", role: "Fast client-side ZIP packaging", url: "https://github.com/101arrowz/fflate" },
   { name: "Framer Motion", license: "MIT", role: "Smooth layout transitions & animations", url: "https://www.framer.com/motion" },
   { name: "Lucide Icons", license: "ISC", role: "Crisp minimalist iconography", url: "https://lucide.dev" },
   { name: "Tailwind CSS", license: "MIT", role: "Utility-first responsive & dark/light styling", url: "https://tailwindcss.com" },
+  { name: "FastAPI", license: "MIT", role: "High-speed Python backend API", url: "https://fastapi.tiangolo.com" },
+  { name: "SQLAlchemy", license: "MIT", role: "PostgreSQL & SQLite database ORM", url: "https://www.sqlalchemy.org" },
+  { name: "dnspython", license: "ISC", role: "Live email domain MX verification", url: "https://www.dnspython.org" },
 ];
 
 export default function LicensesPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-12 sm:px-6">
         <div className="mb-5">
           <Link
             href="/"
@@ -35,12 +38,12 @@ export default function LicensesPage() {
           Credits, Licenses &amp; Copyright
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          © {new Date().getFullYear()} <strong>Inkpipe</strong>. All original branding, design, and pipeline
-          studio code belong to Inkpipe. Huge thanks to the open-source projects that make local-first
-          browser PDF automation possible:
+          © {new Date().getFullYear()} <strong>Inkpipe</strong>. All original branding, design,
+          workflows, and studio code belong to Inkpipe. Huge thanks to the open-source projects
+          that power our local-first PDF studio and backend:
         </p>
 
-        <div className="mt-8 space-y-3">
+        <div className="mt-8 grid grid-cols-1 gap-3 md:grid-cols-2">
           {OPEN_SOURCE.map((pkg) => (
             <div
               key={pkg.name}

@@ -13,6 +13,9 @@ export function Footer() {
           </span>
         </div>
         <nav className="flex flex-wrap items-center justify-center gap-4 font-semibold">
+          <Link href="/features" className="hover:text-teal-600 dark:hover:text-teal-300">
+            Features
+          </Link>
           <Link href="/pricing" className="hover:text-teal-600 dark:hover:text-teal-300">
             Pricing
           </Link>

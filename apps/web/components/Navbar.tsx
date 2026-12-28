@@ -18,6 +18,7 @@ import { cn, formatBytes } from "@/lib/utils";
 
 const NAV_LINKS = [
   { href: "/", label: "Home" },
+  { href: "/features", label: "Features" },
   { href: "/studio", label: "Studio" },
   { href: "/recipes", label: "Recipes" },
   { href: "/pricing", label: "Pricing" },

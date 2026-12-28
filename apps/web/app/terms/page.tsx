@@ -18,7 +18,7 @@ export default function TermsPage() {
         </div>
 
         <div className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-3.5 py-1.5 text-xs font-bold text-teal-700 dark:text-teal-300">
-          <FileText className="h-3.5 w-3.5" /> Effective: December 24, 2026 · Version 2.0
+          <FileText className="h-3.5 w-3.5" /> Effective: December 29, 2026 · Version 2.1
         </div>
 
         <h1 className="text-3xl font-black tracking-tight text-slate-900 dark:text-white">
@@ -26,8 +26,7 @@ export default function TermsPage() {
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           Please read these Terms &amp; Conditions carefully before using <strong>Inkpipe</strong>.
-          By accessing the website, studio, or subscribing to a Free, Pro, or Team plan, you agree
-          to be bound by these terms.
+          By accessing the website, studio, or upgrading to a Pro or Team plan, you agree to these terms.
         </p>
 
         <div className="mt-8 space-y-5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
@@ -36,24 +35,22 @@ export default function TermsPage() {
               1. Service Tiers (Free, Pro &amp; Team)
             </h2>
             <p className="mt-2">
-              Inkpipe offers a permanently free tier for standard local PDF workflows, alongside
-              optional paid subscriptions (<strong>Pro</strong> and <strong>Team</strong>) that unlock
-              higher batch capacities, cloud-synced recipes, reusable brand stamp libraries, team
-              sharing, and future desktop/automation features. Feature limits may be updated reasonably
-              over time with notice to existing paid subscribers.
+              Inkpipe offers a permanently free tier (up to 5 PDFs per batch, 5 runs per day, and 3
+              cloud-saved recipes), alongside paid <strong>Pro</strong> and <strong>Team</strong> plans
+              that unlock Pro automation tools, unlimited daily runs, 250-file batches, unlimited cloud
+              recipes, and 5-seat team sharing.
             </p>
           </section>
 
           <section className="glass-panel rounded-2xl p-6">
             <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              2. Billing, Renewals, Cancellation &amp; Refunds
+              2. Payments, Billing Cycles &amp; 14-Day Refund Policy
             </h2>
             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-xs">
-              <li><strong>How you pay:</strong> Worldwide via Visa, Mastercard, Apple Pay, or Google Pay. In Egypt via local cards, Meeza, and mobile wallets.</li>
-              <li><strong>Auto-renewal:</strong> Plans renew automatically each month or year unless you cancel first.</li>
-              <li><strong>Taxes:</strong> Local VAT or sales tax may be added automatically at checkout depending on your country.</li>
-              <li><strong>Easy cancellation:</strong> Cancel in one click anytime. You keep paid features until your paid period ends, then smoothly return to Free.</li>
-              <li><strong>14-day refund:</strong> First-time buyers can ask for a full refund within <strong>14 days</strong> if it isn&apos;t the right fit.</li>
+              <li><strong>How you pay:</strong> Globally in USD via <strong>PayPal</strong> (PayPal balance, bank, or Visa/Mastercard), and locally in EGP via <strong>Paymob</strong> (Egyptian cards, Meeza, mobile wallets, and InstaPay).</li>
+              <li><strong>Billing Cycle:</strong> Paid plans are billed for the monthly or yearly cycle you select at checkout. When a paid period ends or is cancelled, your account returns smoothly to the Free tier.</li>
+              <li><strong>Verified Email Required:</strong> You must verify your email address before upgrading so receipts and account notices can be delivered reliably.</li>
+              <li><strong>14-Day Refund Guarantee:</strong> First-time Pro or Team buyers may request a full refund within <strong>14 days</strong> of purchase by emailing <code>omarahmed120607@gmail.com</code> with your order email.</li>
             </ul>
           </section>
 
@@ -62,14 +59,14 @@ export default function TermsPage() {
               3. Acceptable Use &amp; Legal Responsibility
             </h2>
             <p className="mt-2">
-              You may use Inkpipe for legitimate personal, academic, freelance, and business workflows.
+              You may use Inkpipe for personal, academic, freelance, and business workflows.
               You strictly agree <strong>not</strong> to use Inkpipe to:
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
               <li>Forge, alter, or falsify government IDs, financial statements, academic transcripts, or legal signatures.</li>
               <li>Process documents you do not own or lack authorization to modify.</li>
-              <li>Abuse, reverse-engineer, scrape, or attempt to disrupt our APIs, payment webhooks, or shared infrastructure.</li>
-              <li>Share illegal, malicious, or infringing text inside public recipe links.</li>
+              <li>Abuse, scrape, bypass usage limits, or attempt to disrupt our APIs or payment webhooks.</li>
+              <li>Publish illegal, malicious, or infringing text inside public community recipes.</li>
             </ul>
           </section>
 
@@ -80,8 +77,8 @@ export default function TermsPage() {
             <p className="mt-2">
               You retain <strong>100% ownership and copyright</strong> over all PDFs you process and
               any custom workflows you create. If you intentionally publish a recipe to the public
-              community gallery, you grant Inkpipe a non-exclusive license to display and allow others
-              to fork that recipe configuration.
+              community gallery, you grant Inkpipe permission to display and allow others to fork that
+              recipe configuration.
             </p>
           </section>
 
@@ -90,45 +87,32 @@ export default function TermsPage() {
               5. Backups &amp; Document Verification
             </h2>
             <p className="mt-2">
-              Inkpipe processes PDFs in browser memory and does not overwrite your original files.
-              However, because PDF specifications vary widely across software vendors, you should
-              always visually inspect critical outputs (contracts, tax filings, exams, invoices)
-              before distributing them.
+              Inkpipe processes PDFs in browser memory and never overwrites your original files.
+              Still, because PDF files vary across software vendors, always visually inspect critical
+              outputs (legal contracts, invoices, exams, redacted files) before sending them out.
             </p>
           </section>
 
           <section className="glass-panel rounded-2xl p-6">
             <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              6. Account Suspension &amp; Termination
+              6. Account Suspension, Warranty &amp; Liability
             </h2>
             <p className="mt-2">
-              We reserve the right to suspend or terminate accounts that violate these Terms, commit
-              payment fraud/chargeback abuse, or endanger the platform. You may delete your account at
-              any time.
+              We may suspend accounts that violate these Terms or commit payment/chargeback fraud.
+              Inkpipe is provided “as is” without warranties of uninterrupted uptime. To the maximum
+              extent allowed by law, our total liability is limited to the amount you paid Inkpipe in
+              the past 12 months (or $20 USD on the Free plan).
             </p>
           </section>
 
           <section className="glass-panel rounded-2xl p-6">
             <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              7. Disclaimer of Warranties &amp; Limitation of Liability
-            </h2>
-            <p className="mt-2">
-              Inkpipe is provided “as is.” While we work hard to keep everything fast and reliable,
-              we can&apos;t promise zero downtime or guarantee it fits every legal rule in every country.
-              The most we can ever be responsible for is the amount you paid us in the past 12 months
-              (or $20 USD if you are on the Free plan).
-            </p>
-          </section>
-
-          <section className="glass-panel rounded-2xl p-6">
-            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              8. Governing Law &amp; Contact
+              7. Governing Law &amp; Contact
             </h2>
             <p className="mt-2">
               These Terms are governed by applicable laws in the Arab Republic of Egypt, without
-              affecting mandatory consumer protections applicable in your country of residence. We aim
-              to resolve all disputes informally and promptly first—reach us at{" "}
-              <code>support@inkpipe.app</code>.
+              affecting mandatory consumer protections in your country of residence. For support or
+              refund requests, contact <code>omarahmed120607@gmail.com</code>.
             </p>
           </section>
         </div>
