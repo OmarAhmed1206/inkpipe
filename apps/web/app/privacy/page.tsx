@@ -129,7 +129,7 @@ export default function PrivacyPage() {
 
           <section className="glass-panel rounded-2xl p-6">
             <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              4. Browser Storage, Email Checks &amp; Security Logs
+              4. Browser Storage, External Assets &amp; Redaction Notice
             </h2>
             <p className="mt-2">
               We do not use invasive ad trackers or sell user data. Browser storage remembers your
@@ -137,6 +137,17 @@ export default function PrivacyPage() {
               that your email domain can genuinely receive mail (blocking temporary burner domains)
               and keep minimal security audit logs (login/plan changes—never document contents).
             </p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+              <li>
+                <strong>Local Worker &amp; Fonts:</strong> Inkpipe bundles its PDF.js worker (<code>/pdf.worker.min.mjs</code>) and Noto Unicode/Arabic fonts locally so PDF rendering never contacts third-party CDNs.
+              </li>
+              <li>
+                <strong>OCR Language Data:</strong> When you explicitly run Local OCR, Tesseract.js downloads the selected language model (<code>.traineddata</code>) into your browser; your PDF bytes never leave your device.
+              </li>
+              <li>
+                <strong>Visual Mask vs. Permanent Redaction:</strong> Default Visual Mask mode draws opaque boxes while keeping underlying vector text intact. Choose <em>Permanent Raster Burn-In</em> if you need underlying text destroyed.
+              </li>
+            </ul>
           </section>
 
           <section className="glass-panel rounded-2xl p-6">

@@ -1,42 +1,50 @@
-# Inkpipe
+# Inkpipe — Local-First Document Automation Studio
 
-**Local-first visual PDF pipeline studio.** Snap document processing blocks together, run them 100% in your browser via `pdf-lib` & Web Workers, and keep your files completely on your device.
+**Your documents. Your workflow. Your control.**
 
-> **0 KB uploaded. Ever.** Save reusable recipes, share them by link, and batch-process PDFs in seconds.
+Inkpipe lets you build reusable, multi-step PDF automation workflows, process files in batches, extract embedded images, compare documents across 3 levels, convert Markdown/HTML/Images locally, and run browser-based English & Arabic OCR—while keeping your PDFs inside browser memory (**0 KB uploaded**).
+
+---
 
 ## Monorepo Structure
 
 ```text
 inkpipe/
-├── .github/workflows/       # CI checks & deploy pipelines
 ├── apps/
-│   ├── web/                 # Next.js 15 App Router frontend (Studio, Gallery, Micro-tools)
-│   └── api/                 # Lightweight recipe/auth/billing API (Phase 2)
-├── packages/
-│   └── engine/              # Shared TypeScript PDF pipeline schemas & execution engine
-├── docker-compose.yml       # Local development stack
-└── .env.example             # Environment variable template
+│   ├── web/                 # Next.js 15 App Router frontend (Studio, Conversions, Recipes, Account)
+│   └── api/                 # FastAPI + SQLAlchemy backend (Auth, Cloud Recipes, 5-Seat Teams, PayPal & Paymob)
+├── docs/                    # Engineering Audit, Corrections Report & Implementation Blueprint PDF
+├── scripts/                 # Blueprint PDF generator
+└── docker-compose.yml       # Local development stack
 ```
 
-## Quick Start (Frontend Studio)
+---
 
-```bash
+## Core Capabilities
+- **22 Pipeline Operations (`/studio`)**: Split, Merge (Normal, 1-by-1 Interleave, Duplex Reverse, Odd/Even), Booklet Imposition, 2-Up, Cover Sheet, Auto TOC, Stamp Text, Visual Mask / Raster Burn-In Redact, Watermark, Page Numbers, Bates IDs, Rotate, Clean Metadata, Compress (Lossless / Recompress / Raster), Crop Margins, Delete Pages, Extract Pages, Flatten Forms, Dynamic Rename, Local OCR.
+- **4 Smart Batch Modes**: Individual (`1→1` with fault isolation & retry failed), Combined, Grouped, and Batch ZIP (`fflate`).
+- **Operation-Specific Quality Control**: Every output PDF is reloaded and verified (`PASS`, `WARNING`, `FAIL`, `NOT VERIFIED`) for integrity, page counts, compression savings, metadata stripping, and redaction warnings.
+- **Local Conversions, Image Extraction & 3-Level Compare**: Images → PDF, formatted Markdown/HTML → PDF (Unicode/Arabic via bundled Noto fonts), PDF → PNG/JPG/TXT/HTML, real XObject Embedded Image Extraction, 3-Level PDF Comparison (Structural + Text + Visual Pixel Diff), and cancelable Tesseract.js OCR (`eng`, `ara`, `eng+ara`, `fra`, `deu`).
+- **Local Keyword Workflow Planner**: Rule-based natural-language workflow mapper (no LLM, zero PDF bytes sent externally) requiring explicit user approval.
+
+---
+
+## Running Locally
+
+### Frontend (`apps/web`)
+```powershell
 cd apps/web
-npm install
-npm run dev
+npm.cmd install
+npm.cmd run dev          # http://localhost:3000
+npx.cmd tsc --noEmit     # TypeScript check
+npx.cmd vitest run       # Unit & PDF integration tests
+npm.cmd run build        # Production Next.js build
+npx.cmd playwright test  # Browser E2E tests
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to launch **Inkpipe**.
-
-### Built-in Frontend Features
-- **Visual Pipeline Studio (`/studio`)** — Add, toggle, reorder, configure, and execute real PDF nodes in sequence.
-- **Interactive Coordinate Stamper** — Click/drag directly on a live A4 preview to place stamps/text at exact millimeter positions.
-- **1-Click Demo PDFs** — Generate real sample PDFs in memory and test any pipeline immediately.
-- **Dynamic Rename & ZIP Export** — Template variables (`{{name}}`, `{{index}}`, `{{date}}`, `{{pages}}`) + real browser ZIP streaming with `fflate`.
-- **Shareable Recipe Links** — Export/import recipe JSON or share via encoded URL hash (zero backend required!).
-- **Recipe Gallery (`/recipes`) & SEO Micro-Tools (`/tools/[slug]`)** — Pre-built workflows and focused 1-node tools.
-- **Command Palette (`Ctrl+K`)** — Instant keyboard navigation and actions.
-
-## Roadmap
-- **Phase 1 (Complete):** Full monorepo scaffold + dynamic local-first frontend & real browser PDF engine.
-- **Phase 2 (Next):** Connect `apps/api` (Postgres + R2 + Stripe/LemonSqueezy) for cloud-synced recipes, team libraries, and Pro billing.
+### Backend (`apps/api`)
+```powershell
+cd apps/api
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m pytest -q
+```

@@ -695,7 +695,7 @@ export function StudioWorkspace({
           className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/35 bg-teal-500/10 px-3.5 py-1.5 text-xs font-extrabold text-teal-700 transition hover:bg-teal-500/20 dark:text-teal-300"
         >
           <Wand2 className="h-3.5 w-3.5" />
-          {aiOpen ? "Hide Workflow Assistant" : "Optional AI Workflow Suggester"}
+          {aiOpen ? "Hide Workflow Planner" : "Local Keyword Workflow Planner"}
         </button>
       </div>
 
@@ -705,7 +705,7 @@ export function StudioWorkspace({
           <div className="rounded-3xl border border-teal-500/30 bg-teal-500/[0.06] p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                Describe what you want to automate (optional · 0 PDF bytes sent)
+                Local Keyword Workflow Planner (rule-based · no LLM · 0 PDF bytes sent)
               </span>
               <span className="text-[10.5px] text-slate-500">
                 Suggests supported steps only — you review &amp; approve before anything runs.
@@ -1533,11 +1533,13 @@ export function StudioWorkspace({
                             </span>
                             <span
                               className={cn(
-                                "rounded-full px-2 py-0.5 text-[9px] uppercase",
-                                qc.status === "passed"
+                                "rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase",
+                                qc.status === "PASS"
                                   ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                                  : qc.status === "warning"
+                                  : qc.status === "WARNING"
                                   ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                                  : qc.status === "NOT VERIFIED"
+                                  ? "bg-slate-500/20 text-slate-700 dark:text-slate-300"
                                   : "bg-rose-500/20 text-rose-700 dark:text-rose-300"
                               )}
                             >
@@ -1547,6 +1549,7 @@ export function StudioWorkspace({
                           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-500">
                             <span>
                               Size: {formatBytes(qc.originalSize)} → {formatBytes(qc.finalSize)}
+                              {qc.savedBytes > 0 ? ` (−${qc.savedPercent}%)` : qc.savedBytes < 0 ? " (+0%)" : ""}
                             </span>
                             <span>
                               Pages: {qc.inputPages} → {qc.outputPages}
@@ -1563,12 +1566,40 @@ export function StudioWorkspace({
                             <span className={qc.checks.notCorrupted ? "text-emerald-600" : "text-rose-500"}>
                               {qc.checks.notCorrupted ? "✓ Valid %PDF" : "✗ Corrupt"}
                             </span>
+                            <span className={qc.checks.downloadable ? "text-emerald-600" : "text-rose-500"}>
+                              {qc.checks.downloadable ? "✓ Downloadable" : "✗ Empty"}
+                            </span>
                             {qc.checks.metadataStripped !== null && (
                               <span className={qc.checks.metadataStripped ? "text-emerald-600" : "text-amber-600"}>
                                 {qc.checks.metadataStripped ? "✓ Metadata stripped" : "! Metadata partial"}
                               </span>
                             )}
                           </div>
+                          {qc.checks.operationChecks.length > 0 && (
+                            <div className="mt-1.5 space-y-0.5 border-t border-slate-200/70 pt-1 text-[9.5px] dark:border-white/10">
+                              {qc.checks.operationChecks.map((oc, oi) => (
+                                <div key={oi} className="flex items-start justify-between gap-2">
+                                  <span className="text-slate-600 dark:text-slate-300">
+                                    <strong>{oc.operation}:</strong> {oc.detail}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      "shrink-0 font-bold",
+                                      oc.status === "PASS"
+                                        ? "text-emerald-600"
+                                        : oc.status === "WARNING"
+                                        ? "text-amber-600"
+                                        : oc.status === "NOT VERIFIED"
+                                        ? "text-slate-500"
+                                        : "text-rose-500"
+                                    )}
+                                  >
+                                    {oc.status}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                           {qc.warnings.map((w, wi) => (
                             <div key={wi} className="mt-1 text-[10px] text-amber-700 dark:text-amber-300">
                               ⚠ {w}
@@ -1857,16 +1888,34 @@ function NodeInspector({
               />
             </div>
           </div>
-          <div>
-            <label className={labelCls}>Apply Black-Out Box To</label>
-            <select
-              className={inputCls}
-              value={String(node.config.applyTo ?? "first")}
-              onChange={(e) => onChange("applyTo", e.target.value)}
-            >
-              <option value="first">First page only</option>
-              <option value="all">Every page</option>
-            </select>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Apply Black-Out Box To</label>
+              <select
+                className={inputCls}
+                value={String(node.config.applyTo ?? "first")}
+                onChange={(e) => onChange("applyTo", e.target.value)}
+              >
+                <option value="first">First page only</option>
+                <option value="all">Every page</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Redaction Mode</label>
+              <select
+                className={inputCls}
+                value={String(node.config.mode ?? "mask")}
+                onChange={(e) => onChange("mode", e.target.value)}
+              >
+                <option value="mask">Visual Mask Only (keeps underlying text)</option>
+                <option value="raster">Permanent Raster Burn-In (removes text)</option>
+              </select>
+            </div>
+          </div>
+          <div className="text-[10.5px] text-amber-700 dark:text-amber-300">
+            {node.config.mode === "raster"
+              ? "Permanent Raster Burn-In converts pages to images so hidden text cannot be copied (reduces vector sharpness)."
+              : "Visual Mask draws an opaque box visually; underlying text remains selectable unless Raster Burn-In is selected."}
           </div>
         </div>
       )}
@@ -2174,8 +2223,38 @@ function NodeInspector({
       )}
 
       {node.type === "compress" && (
-        <div className="text-xs text-slate-600 dark:text-slate-300">
-          Rebuilds PDF object streams locally to remove unused cross-reference bloat without uploading your document.
+        <div className="space-y-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Compression Strategy</label>
+              <select
+                className={inputCls}
+                value={String(node.config.mode ?? "recompress")}
+                onChange={(e) => onChange("mode", e.target.value)}
+              >
+                <option value="lossless">Lossless Stream Optimization (preserves all)</option>
+                <option value="recompress">Balanced (recompress embedded images + keep text)</option>
+                <option value="raster">Strong Rasterize (smallest scans, loses selectable text)</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Image Quality</label>
+              <select
+                className={inputCls}
+                value={String(node.config.quality ?? 0.72)}
+                onChange={(e) => onChange("quality", Number(e.target.value))}
+              >
+                <option value="0.85">High Quality (85%)</option>
+                <option value="0.72">Balanced (72%)</option>
+                <option value="0.52">High Compression (52%)</option>
+              </select>
+            </div>
+          </div>
+          {node.config.mode === "raster" && (
+            <div className="text-[10.5px] text-amber-700 dark:text-amber-300">
+              Warning: Strong Rasterize converts PDF pages into JPEG images and removes selectable text.
+            </div>
+          )}
         </div>
       )}
 
@@ -2236,6 +2315,7 @@ function NodeInspector({
           >
             <option value="eng">English (eng)</option>
             <option value="ara">Arabic (ara)</option>
+            <option value="eng+ara">Mixed English + Arabic (eng+ara)</option>
             <option value="fra">French (fra)</option>
             <option value="deu">German (deu)</option>
           </select>

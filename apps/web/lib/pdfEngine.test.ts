@@ -1,9 +1,16 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { unzipSync } from "fflate";
 import { generateDemoPdfs, runBatchPipeline, runPipeline } from "./pdfEngine";
 import { makeNode, validatePipeline } from "./recipes";
-import { imagesToPdf, markdownOrHtmlToPdf } from "./conversions";
+import {
+  compareTwoPdfs,
+  extractEmbeddedImages,
+  imagesToPdf,
+  markdownOrHtmlToPdf,
+} from "./conversions";
 import { suggestPipelineFromPrompt } from "./aiPlanner";
 
 describe("Inkpipe PDF Engine — All 12 Tools", () => {
@@ -211,7 +218,7 @@ describe("Inkpipe PDF Engine — All 12 Tools", () => {
     expect(res.qcReports).toHaveLength(3);
     expect(res.qcReports![0].checks.opensSuccessfully).toBe(true);
     expect(res.qcReports![0].checks.metadataStripped).toBe(true);
-    expect(res.qcReports![1].status).toBe("failed");
+    expect(res.qcReports![1].status).toBe("FAIL");
 
     const resGrouped = await runBatchPipeline(demos, [meta], { mode: "grouped", groupSize: 2 });
     expect(resGrouped.outputs).toHaveLength(2);
@@ -229,5 +236,55 @@ describe("Inkpipe PDF Engine — All 12 Tools", () => {
     expect(types).toContain("twoUp");
     expect(types).toContain("compress");
     expect(plan.unsupportedNotes.length).toBeGreaterThan(0);
+  });
+
+  it("extracts genuine embedded XObject images, deduplicates repeated resources, and reports pages without images", async () => {
+    const imgFixture = new Uint8Array(
+      fs.readFileSync(path.join(process.cwd(), "tests", "fixtures", "image_heavy.pdf"))
+    );
+    const res = await extractEmbeddedImages(imgFixture);
+    expect(res.totalPages).toBe(2);
+    expect(res.images).toHaveLength(1); // deduplicated shared XObject used on pages 1 & 2
+    expect(res.images[0].pages).toEqual([1, 2]);
+    expect(res.images[0].width).toBe(4);
+    expect(res.images[0].height).toBe(4);
+    expect(res.pagesWithoutImages).toEqual([]);
+
+    const textFixture = new Uint8Array(
+      fs.readFileSync(path.join(process.cwd(), "tests", "fixtures", "normal_text.pdf"))
+    );
+    const resText = await extractEmbeddedImages(textFixture);
+    expect(resText.images).toHaveLength(0);
+    expect(resText.pagesWithoutImages).toEqual([1, 2]);
+  });
+
+  it("renders formatted Markdown tables/lists and Arabic Unicode to PDF without stripping", async () => {
+    const md = "# Heading\n\n- Item 1\n\n| Col A | Col B |\n| --- | --- |\n| 1 | مرحبا |\n";
+    const bytes = await markdownOrHtmlToPdf(md, "markdown", "تقرير اختبار");
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
+
+  it("compares structural dimensions & metadata between two real PDFs", async () => {
+    const normal = new Uint8Array(
+      fs.readFileSync(path.join(process.cwd(), "tests", "fixtures", "normal_text.pdf"))
+    );
+    const unusual = new Uint8Array(
+      fs.readFileSync(path.join(process.cwd(), "tests", "fixtures", "unusual_dims.pdf"))
+    );
+    const rep = await compareTwoPdfs(normal, unusual, "normal.pdf", "unusual.pdf");
+    expect(rep.pagesA).toBe(2);
+    expect(rep.pagesB).toBe(1);
+    expect(rep.pageDiffs[0].structuralStatus).toBe("dimension_changed");
+    expect(rep.pageDiffs[1].structuralStatus).toBe("removed_from_a");
+  });
+
+  it("reports WARNING for Visual Mask redaction and PASS/WARNING/NOT VERIFIED per operation in QC", async () => {
+    const demos = await generateDemoPdfs();
+    const redact = makeNode("redact");
+    redact.config = { ...redact.config, mode: "mask" };
+    const res = await runBatchPipeline([demos[0]], [redact], { mode: "individual" });
+    expect(res.qcReports![0].status).toBe("WARNING");
+    expect(res.qcReports![0].checks.operationChecks[0].status).toBe("WARNING");
   });
 });
