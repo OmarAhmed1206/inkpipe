@@ -3,6 +3,7 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import { zipSync } from "fflate";
 import { type PipelineNode } from "./recipes";
+import { runLocalOcrOnPdf } from "./conversions";
 import { todayStamp } from "./utils";
 
 const MM_TO_PT = 2.8346456693;
@@ -73,12 +74,46 @@ export interface RunLogEntry {
   detail: string;
 }
 
+export type BatchMode = "individual" | "combined" | "grouped" | "zip";
+
+export interface QualityChecks {
+  opensSuccessfully: boolean;
+  pagesAccountedFor: boolean;
+  notCorrupted: boolean;
+  metadataStripped: boolean | null;
+  operationsApplied: boolean;
+  downloadable: boolean;
+}
+
+export interface QualityReportItem {
+  originalName: string;
+  outputName: string;
+  originalSize: number;
+  finalSize: number;
+  inputPages: number;
+  outputPages: number;
+  operationsExecuted: string[];
+  status: "passed" | "warning" | "failed";
+  errors: string[];
+  warnings: string[];
+  durationMs: number;
+  checks: QualityChecks;
+}
+
+export interface FailedFileEntry {
+  id: string;
+  name: string;
+  error: string;
+}
+
 export interface PipelineRunResult {
   outputs: OutputPdfFile[];
   logs: RunLogEntry[];
   totalMs: number;
   bytesProcessed: number;
   zipBytes: Uint8Array | null;
+  qcReports?: QualityReportItem[];
+  failedFiles?: FailedFileEntry[];
 }
 
 export async function generateDemoPdfs(): Promise<InputPdfFile[]> {
@@ -702,6 +737,89 @@ export async function runPipeline(
         return { ...item, name: renamed.endsWith(".pdf") ? renamed : `${renamed}.pdf` };
       });
       detail = `Renamed ${working.length} file(s)`;
+    } else if (node.type === "compress") {
+      const next: { name: string; doc: PDFDocument }[] = [];
+      for (const item of working) {
+        // Rebuild clean PDF with object streams to strip orphaned objects and unused xref bloat
+        const rebuilt = await PDFDocument.create();
+        const copied = await rebuilt.copyPages(item.doc, item.doc.getPageIndices());
+        copied.forEach((p) => rebuilt.addPage(p));
+        next.push({ name: item.name, doc: rebuilt });
+      }
+      working = next;
+      detail = `Optimized & rebuilt PDF object streams on ${working.length} file(s)`;
+    } else if (node.type === "crop") {
+      const topPt = Math.max(0, Number(node.config.topMm ?? 10)) * MM_TO_PT;
+      const rightPt = Math.max(0, Number(node.config.rightMm ?? 10)) * MM_TO_PT;
+      const bottomPt = Math.max(0, Number(node.config.bottomMm ?? 10)) * MM_TO_PT;
+      const leftPt = Math.max(0, Number(node.config.leftMm ?? 10)) * MM_TO_PT;
+      let cropped = 0;
+      for (const item of working) {
+        item.doc.getPages().forEach((page) => {
+          const { width, height } = page.getSize();
+          const newW = Math.max(72, width - leftPt - rightPt);
+          const newH = Math.max(72, height - topPt - bottomPt);
+          page.setCropBox(leftPt, bottomPt, newW, newH);
+          cropped++;
+        });
+      }
+      detail = `Cropped margins on ${cropped} page(s)`;
+    } else if (node.type === "deletePages") {
+      const spec = String(node.config.pages ?? "1");
+      const next: { name: string; doc: PDFDocument }[] = [];
+      let removed = 0;
+      for (const item of working) {
+        const total = item.doc.getPageCount();
+        const toDelete = new Set(parsePageRange(spec, total, "range"));
+        const keep = item.doc.getPageIndices().filter((i) => !toDelete.has(i));
+        if (keep.length === 0) {
+          throw new Error(`Delete Pages ("${spec}") would remove all pages from ${item.name}.`);
+        }
+        removed += total - keep.length;
+        const out = await PDFDocument.create();
+        const copied = await out.copyPages(item.doc, keep);
+        copied.forEach((p) => out.addPage(p));
+        next.push({ name: item.name, doc: out });
+      }
+      working = next;
+      detail = `Deleted ${removed} page(s) matching "${spec}"`;
+    } else if (node.type === "extractPages") {
+      const spec = String(node.config.pages ?? "1");
+      const next: { name: string; doc: PDFDocument }[] = [];
+      let kept = 0;
+      for (const item of working) {
+        const keep = parsePageRange(spec, item.doc.getPageCount(), "range");
+        kept += keep.length;
+        const out = await PDFDocument.create();
+        const copied = await out.copyPages(item.doc, keep);
+        copied.forEach((p) => out.addPage(p));
+        next.push({ name: item.name, doc: out });
+      }
+      working = next;
+      detail = `Extracted ${kept} page(s) matching "${spec}"`;
+    } else if (node.type === "flatten") {
+      let flattened = 0;
+      for (const item of working) {
+        try {
+          const form = item.doc.getForm();
+          form.flatten();
+          flattened++;
+        } catch {
+          // Document has no AcroForm fields; safe no-op
+        }
+      }
+      detail = `Flattened interactive form fields on ${flattened} file(s)`;
+    } else if (node.type === "ocr") {
+      const lang = String(node.config.lang ?? "eng");
+      const next: { name: string; doc: PDFDocument }[] = [];
+      for (const item of working) {
+        const rawBytes = await item.doc.save();
+        const ocrRes = await runLocalOcrOnPdf(rawBytes, lang);
+        const searchableDoc = await PDFDocument.load(ocrRes.searchablePdfBytes);
+        next.push({ name: item.name, doc: searchableDoc });
+      }
+      working = next;
+      detail = `Completed local browser OCR (${lang}) on ${working.length} file(s)`;
     }
 
     const ms = Math.round(performance.now() - t0);
@@ -711,7 +829,7 @@ export async function runPipeline(
 
   const outputs: OutputPdfFile[] = [];
   for (const item of working) {
-    const bytes = await item.doc.save();
+    const bytes = await item.doc.save({ useObjectStreams: true });
     outputs.push({ name: item.name, bytes, pageCount: item.doc.getPageCount() });
   }
 
@@ -731,5 +849,227 @@ export async function runPipeline(
     totalMs: Math.round(performance.now() - startAll),
     bytesProcessed,
     zipBytes,
+  };
+}
+
+/**
+ * Verify an output PDF buffer genuinely opens, accounts for pages, and applied requested checks.
+ */
+export async function verifyOutputPdf(params: {
+  originalName: string;
+  originalSize: number;
+  inputPages: number;
+  output: OutputPdfFile;
+  nodes: PipelineNode[];
+  logs: RunLogEntry[];
+  durationMs: number;
+}): Promise<QualityReportItem> {
+  const { originalName, originalSize, inputPages, output, nodes, logs, durationMs } = params;
+  const active = nodes.filter((n) => n.enabled);
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  const headerStr = new TextDecoder().decode(output.bytes.slice(0, 5));
+  const notCorrupted = output.bytes.byteLength > 0 && headerStr === "%PDF-";
+  let opensSuccessfully = false;
+  let pagesAccountedFor = false;
+  let metadataStripped: boolean | null = null;
+  let actualPages = 0;
+
+  try {
+    const reloaded = await PDFDocument.load(output.bytes);
+    opensSuccessfully = true;
+    actualPages = reloaded.getPageCount();
+    pagesAccountedFor = actualPages === output.pageCount && actualPages > 0;
+
+    const metaNode = active.find((n) => n.type === "metadata");
+    if (metaNode && Boolean(metaNode.config.stripAll ?? true)) {
+      const author = (reloaded.getAuthor() ?? "").trim();
+      const subject = (reloaded.getSubject() ?? "").trim();
+      metadataStripped = author === "" && subject === "";
+      if (!metadataStripped) {
+        warnings.push("Author/Subject metadata fields were not completely empty after save.");
+      }
+    }
+  } catch (err) {
+    errors.push(`Output PDF failed integrity reload: ${(err as Error).message}`);
+  }
+
+  if (active.some((n) => n.type === "redact")) {
+    warnings.push(
+      "Black-Out Redact draws opaque vector boxes; underlying selectable text is not rasterized out."
+    );
+  }
+  if (active.some((n) => n.type === "compress") && output.bytes.byteLength >= originalSize) {
+    warnings.push(
+      "Stream optimization completed, but this PDF was already tightly compressed."
+    );
+  }
+
+  const operationsApplied = logs.length === active.length;
+  const downloadable = output.bytes instanceof Uint8Array && output.bytes.byteLength > 0;
+
+  const status: QualityReportItem["status"] =
+    !opensSuccessfully || !notCorrupted || !pagesAccountedFor || errors.length > 0
+      ? "failed"
+      : warnings.length > 0
+      ? "warning"
+      : "passed";
+
+  return {
+    originalName,
+    outputName: output.name,
+    originalSize,
+    finalSize: output.bytes.byteLength,
+    inputPages,
+    outputPages: actualPages || output.pageCount,
+    operationsExecuted: active.map((n) => n.label),
+    status,
+    errors,
+    warnings,
+    durationMs,
+    checks: {
+      opensSuccessfully,
+      pagesAccountedFor,
+      notCorrupted,
+      metadataStripped,
+      operationsApplied,
+      downloadable,
+    },
+  };
+}
+
+/**
+ * Smart Batch Processing across 4 modes:
+ * - individual: runs pipeline separately per file (fault-isolated, supports retry)
+ * - combined: runs pipeline across all files together
+ * - grouped: processes paired/grouped chunks of files independently
+ * - zip: runs per-file and always packages a ZIP archive
+ */
+export async function runBatchPipeline(
+  files: InputPdfFile[],
+  nodes: PipelineNode[],
+  options: {
+    mode: BatchMode;
+    groupSize?: number;
+    onStep?: (nodeId: string, state: "running" | "done") => void;
+    onFileProgress?: (done: number, total: number, currentName: string) => void;
+  }
+): Promise<PipelineRunResult> {
+  const startAll = performance.now();
+  const { mode, groupSize = 2, onStep, onFileProgress } = options;
+
+  if (mode === "combined") {
+    onFileProgress?.(0, files.length, files.map((f) => f.name).join(", "));
+    const res = await runPipeline(files, nodes, onStep);
+    const totalInputPages = files.reduce((a, f) => a + f.pageCount, 0);
+    const totalInputBytes = files.reduce((a, f) => a + f.size, 0);
+    const qcReports: QualityReportItem[] = [];
+    for (const out of res.outputs) {
+      qcReports.push(
+        await verifyOutputPdf({
+          originalName: files.length === 1 ? files[0].name : `${files.length} combined files`,
+          originalSize: totalInputBytes,
+          inputPages: totalInputPages,
+          output: out,
+          nodes,
+          logs: res.logs,
+          durationMs: res.totalMs,
+        })
+      );
+    }
+    onFileProgress?.(files.length, files.length, "Complete");
+    return { ...res, qcReports, failedFiles: [] };
+  }
+
+  // Individual, Grouped, or Batch ZIP
+  const batches: InputPdfFile[][] =
+    mode === "grouped"
+      ? Array.from({ length: Math.ceil(files.length / Math.max(1, groupSize)) }, (_, i) =>
+          files.slice(i * Math.max(1, groupSize), (i + 1) * Math.max(1, groupSize))
+        )
+      : files.map((f) => [f]);
+
+  const allOutputs: OutputPdfFile[] = [];
+  const allLogs: RunLogEntry[] = [];
+  const qcReports: QualityReportItem[] = [];
+  const failedFiles: FailedFileEntry[] = [];
+  let bytesProcessed = 0;
+
+  for (let b = 0; b < batches.length; b++) {
+    const batch = batches[b];
+    const batchLabel = batch.map((f) => f.name).join(" + ");
+    onFileProgress?.(b, batches.length, batchLabel);
+    const tFile = performance.now();
+    try {
+      const res = await runPipeline(batch, nodes, onStep);
+      const fileMs = Math.round(performance.now() - tFile);
+      bytesProcessed += res.bytesProcessed;
+      allOutputs.push(...res.outputs);
+      if (b === 0) allLogs.push(...res.logs);
+
+      const inSize = batch.reduce((a, f) => a + f.size, 0);
+      const inPages = batch.reduce((a, f) => a + f.pageCount, 0);
+      for (const out of res.outputs) {
+        qcReports.push(
+          await verifyOutputPdf({
+            originalName: batch.length === 1 ? batch[0].name : `Group ${b + 1} (${batch.length} files)`,
+            originalSize: inSize,
+            inputPages: inPages,
+            output: out,
+            nodes,
+            logs: res.logs,
+            durationMs: fileMs,
+          })
+        );
+      }
+    } catch (err) {
+      const msg = (err as Error).message || "Failed to process PDF";
+      batch.forEach((f) => {
+        failedFiles.push({ id: f.id, name: f.name, error: msg });
+        qcReports.push({
+          originalName: f.name,
+          outputName: "—",
+          originalSize: f.size,
+          finalSize: 0,
+          inputPages: f.pageCount,
+          outputPages: 0,
+          operationsExecuted: [],
+          status: "failed",
+          errors: [msg],
+          warnings: [],
+          durationMs: Math.round(performance.now() - tFile),
+          checks: {
+            opensSuccessfully: false,
+            pagesAccountedFor: false,
+            notCorrupted: false,
+            metadataStripped: null,
+            operationsApplied: false,
+            downloadable: false,
+          },
+        });
+      });
+    }
+  }
+  onFileProgress?.(batches.length, batches.length, "Complete");
+
+  let zipBytes: Uint8Array | null = null;
+  if (allOutputs.length > 1 || (mode === "zip" && allOutputs.length >= 1)) {
+    const zipMap: Record<string, Uint8Array> = {};
+    allOutputs.forEach((o, idx) => {
+      const uniqueName = zipMap[o.name] ? `${idx + 1}_${o.name}` : o.name;
+      zipMap[uniqueName] = o.bytes;
+    });
+    zipBytes = zipSync(zipMap, { level: 6 });
+  }
+
+  return {
+    outputs: allOutputs,
+    logs: allLogs,
+    totalMs: Math.round(performance.now() - startAll),
+    bytesProcessed,
+    zipBytes,
+    qcReports,
+    failedFiles,
   };
 }

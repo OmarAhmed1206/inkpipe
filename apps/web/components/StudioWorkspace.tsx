@@ -41,25 +41,43 @@ import {
   BookOpenCheck,
   EyeOff,
   ListTree,
+  Copy,
+  Undo2,
+  Redo2,
+  RotateCcw,
+  Upload,
+  FileDown,
+  Minimize2,
+  Crop,
+  FileMinus2,
+  FilePlus2,
+  Lock,
+  ScanText,
+  AlertTriangle,
+  Wand2,
 } from "lucide-react";
 import { Navbar } from "./Navbar";
 import { Footer } from "./Footer";
 import { A4Preview } from "./A4Preview";
+import { ConversionsPanel } from "./ConversionsPanel";
 import { useAuth } from "./AuthProvider";
 import { apiFetch, type ApiUsageLimits } from "@/lib/api";
 import {
   NODE_CATALOG,
   PRESET_RECIPES,
   makeNode,
+  validatePipeline,
   type NodeType,
   type PipelineNode,
 } from "@/lib/recipes";
 import {
   generateDemoPdfs,
-  runPipeline,
+  runBatchPipeline,
+  type BatchMode,
   type InputPdfFile,
   type PipelineRunResult,
 } from "@/lib/pdfEngine";
+import { suggestPipelineFromPrompt, type SuggestedWorkflow } from "@/lib/aiPlanner";
 import { cn, decodeRecipe, encodeRecipe, formatBytes, todayStamp } from "@/lib/utils";
 
 const NODE_ICONS: Record<NodeType, React.ComponentType<{ className?: string }>> = {
@@ -79,6 +97,12 @@ const NODE_ICONS: Record<NodeType, React.ComponentType<{ className?: string }>> 
   metadata: Shield,
   merge: Combine,
   rename: Tag,
+  compress: Minimize2,
+  crop: Crop,
+  deletePages: FileMinus2,
+  extractPages: FilePlus2,
+  flatten: Lock,
+  ocr: ScanText,
 };
 
 function downloadBlob(bytes: Uint8Array, filename: string, mime: string) {
@@ -145,6 +169,22 @@ export function StudioWorkspace({
   const [totalBytesLocal, setTotalBytesLocal] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+
+  // Phase 3: Undo/Redo + JSON Import
+  const [past, setPast] = useState<PipelineNode[][]>([]);
+  const [future, setFuture] = useState<PipelineNode[][]>([]);
+  const jsonImportRef = useRef<HTMLInputElement>(null);
+
+  // Phase 4 & 8: Studio Mode & Optional AI Planner
+  const [studioView, setStudioView] = useState<"pipeline" | "conversions">("pipeline");
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiSuggestion, setAiSuggestion] = useState<SuggestedWorkflow | null>(null);
+
+  // Phase 5: Smart Batch Modes & Progress
+  const [batchMode, setBatchMode] = useState<BatchMode>("combined");
+  const [groupSize, setGroupSize] = useState(2);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; label: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { user } = useAuth();
@@ -272,6 +312,34 @@ export function StudioWorkspace({
     showToast("Loaded 2 sample PDFs");
   };
 
+  const commitNodes = (updater: (prev: PipelineNode[]) => PipelineNode[]) => {
+    setNodes((prev) => {
+      const next = updater(prev);
+      setPast((p) => [...p.slice(-19), prev]);
+      setFuture([]);
+      return next;
+    });
+    setResult(null);
+  };
+
+  const handleUndo = () => {
+    if (past.length === 0) return;
+    const prev = past[past.length - 1];
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [nodes, ...f]);
+    setNodes(prev);
+    setResult(null);
+  };
+
+  const handleRedo = () => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p, nodes]);
+    setNodes(next);
+    setResult(null);
+  };
+
   const addNode = (type: NodeType) => {
     const meta = NODE_CATALOG.find((m) => m.type === type)!;
     const userPlan = user?.plan ?? "free";
@@ -292,10 +360,38 @@ export function StudioWorkspace({
       }
     }
     const n = makeNode(type);
-    setNodes((prev) => [...prev, n]);
+    commitNodes((prev) => [...prev, n]);
     setExpandedId(n.id);
     setAddMenuOpen(false);
-    setResult(null);
+  };
+
+  const duplicateNode = (id: string) => {
+    const idx = nodes.findIndex((n) => n.id === id);
+    if (idx === -1) return;
+    const orig = nodes[idx];
+    const copy: PipelineNode = {
+      ...orig,
+      id: `${orig.type}_${Math.random().toString(36).slice(2, 8)}`,
+      config: { ...orig.config },
+    };
+    commitNodes((prev) => {
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+    setExpandedId(copy.id);
+    showToast(`Duplicated "${orig.label}"`);
+  };
+
+  const resetNodeConfig = (id: string) => {
+    commitNodes((prev) =>
+      prev.map((n) => {
+        if (n.id !== id) return n;
+        const meta = NODE_CATALOG.find((m) => m.type === n.type);
+        return meta ? { ...n, config: { ...meta.defaultConfig } } : n;
+      })
+    );
+    showToast("Reset step settings to default");
   };
 
   const updateNodeConfig = (
@@ -320,29 +416,47 @@ export function StudioWorkspace({
 
   const moveNode = (fromIndex: number, toIndex: number) => {
     if (toIndex < 0 || toIndex >= nodes.length || fromIndex === toIndex) return;
-    setNodes((prev) => {
+    commitNodes((prev) => {
       const next = [...prev];
       const [moved] = next.splice(fromIndex, 1);
       next.splice(toIndex, 0, moved);
       return next;
     });
-    setResult(null);
   };
 
   const removeNode = (id: string) => {
-    setNodes((prev) => {
+    commitNodes((prev) => {
       const next = prev.filter((n) => n.id !== id);
       if (expandedId === id) setExpandedId(next[0]?.id ?? null);
       return next;
     });
-    setResult(null);
   };
 
   const toggleNode = (id: string) => {
-    setNodes((prev) =>
+    commitNodes((prev) =>
       prev.map((n) => (n.id === id ? { ...n, enabled: !n.enabled } : n))
     );
-    setResult(null);
+  };
+
+  const handleExportJson = () => {
+    const payload = JSON.stringify({ name: recipeName, batchMode, nodes }, null, 2);
+    downloadBlob(new TextEncoder().encode(payload), `${recipeName.replace(/\s+/g, "_")}.inkpipe.json`, "application/json");
+    showToast("Exported pipeline JSON");
+  };
+
+  const handleImportJson = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!Array.isArray(parsed.nodes)) throw new Error("Invalid pipeline JSON file.");
+      commitNodes(() => parsed.nodes);
+      if (parsed.name) setRecipeName(String(parsed.name));
+      if (parsed.batchMode) setBatchMode(parsed.batchMode as BatchMode);
+      setExpandedId(parsed.nodes[0]?.id ?? null);
+      showToast(`Imported "${parsed.name || file.name}"`);
+    } catch (err) {
+      showToast((err as Error).message || "Could not import JSON");
+    }
   };
 
   const loadPreset = (presetId: string) => {
@@ -418,9 +532,27 @@ export function StudioWorkspace({
     showToast("Shareable flow link copied!");
   };
 
-  const handleRun = async () => {
+  const validation = validatePipeline(nodes, files.length);
+
+  const moveFile = (from: number, to: number) => {
+    if (to < 0 || to >= files.length) return;
+    setFiles((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next;
+    });
+    setResult(null);
+  };
+
+  const removeFile = (id: string) => {
+    setFiles((prev) => prev.filter((f) => f.id !== id));
+    setResult(null);
+  };
+
+  const handleRun = async (overrideFiles?: InputPdfFile[]) => {
     setQuotaError(null);
-    let workingFiles = files;
+    let workingFiles = overrideFiles ?? files;
     if (workingFiles.length === 0) {
       workingFiles = await generateDemoPdfs();
       setFiles(workingFiles);
@@ -428,6 +560,12 @@ export function StudioWorkspace({
     const active = nodes.filter((n) => n.enabled);
     if (active.length === 0) {
       showToast("Add or turn on at least one step first!");
+      return;
+    }
+
+    const v = validatePipeline(nodes, workingFiles.length);
+    if (!v.valid) {
+      setQuotaError(v.errors[0]);
       return;
     }
 
@@ -476,13 +614,17 @@ export function StudioWorkspace({
 
     setRunning(true);
     setResult(null);
+    setBatchProgress({ done: 0, total: workingFiles.length, label: "Starting..." });
     const reset: Record<string, "idle" | "running" | "done"> = {};
     nodes.forEach((n) => (reset[n.id] = "idle"));
     setNodeStates(reset);
 
     try {
-      const res = await runPipeline(workingFiles, nodes, (id, state) => {
-        setNodeStates((prev) => ({ ...prev, [id]: state }));
+      const res = await runBatchPipeline(workingFiles, nodes, {
+        mode: batchMode,
+        groupSize,
+        onStep: (id, state) => setNodeStates((prev) => ({ ...prev, [id]: state })),
+        onFileProgress: (done, total, label) => setBatchProgress({ done, total, label }),
       });
       setResult(res);
       setTotalBytesLocal((prev) => prev + res.bytesProcessed);
@@ -490,7 +632,15 @@ export function StudioWorkspace({
       showToast(`Error: ${(err as Error).message}`);
     } finally {
       setRunning(false);
+      setBatchProgress(null);
     }
+  };
+
+  const handleRetryFailed = () => {
+    if (!result?.failedFiles?.length) return;
+    const failedIds = new Set(result.failedFiles.map((f) => f.id));
+    const retryList = files.filter((f) => failedIds.has(f.id));
+    if (retryList.length > 0) handleRun(retryList);
   };
 
   return (
@@ -510,7 +660,132 @@ export function StudioWorkspace({
         </div>
       )}
 
-      {/* Clean Main 2-Pane Progressive Studio */}
+      {/* Studio View Mode Switcher + AI Assistant Toggle */}
+      <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 pt-5 sm:px-6">
+        <div className="inline-flex rounded-full border border-slate-200 bg-white/80 p-1 dark:border-white/10 dark:bg-white/5">
+          <button
+            type="button"
+            onClick={() => setStudioView("pipeline")}
+            className={cn(
+              "rounded-full px-4 py-1.5 text-xs font-extrabold transition",
+              studioView === "pipeline"
+                ? "bg-teal-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+            )}
+          >
+            Pipeline Studio
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudioView("conversions")}
+            className={cn(
+              "rounded-full px-4 py-1.5 text-xs font-extrabold transition",
+              studioView === "conversions"
+                ? "bg-teal-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+            )}
+          >
+            Conversions, Compare &amp; OCR
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setAiOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/35 bg-teal-500/10 px-3.5 py-1.5 text-xs font-extrabold text-teal-700 transition hover:bg-teal-500/20 dark:text-teal-300"
+        >
+          <Wand2 className="h-3.5 w-3.5" />
+          {aiOpen ? "Hide Workflow Assistant" : "Optional AI Workflow Suggester"}
+        </button>
+      </div>
+
+      {/* Optional AI Workflow Assistant (100% local, editable, requires approval) */}
+      {aiOpen && (
+        <div className="mx-auto mt-3 w-full max-w-[1320px] px-4 sm:px-6">
+          <div className="rounded-3xl border border-teal-500/30 bg-teal-500/[0.06] p-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                Describe what you want to automate (optional · 0 PDF bytes sent)
+              </span>
+              <span className="text-[10.5px] text-slate-500">
+                Suggests supported steps only — you review &amp; approve before anything runs.
+              </span>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder='e.g. "I have 10 lecture PDFs. Merge them, arrange two pages per sheet, and compress the result."'
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs dark:border-white/10 dark:bg-slate-950"
+              />
+              <button
+                type="button"
+                onClick={() => setAiSuggestion(suggestPipelineFromPrompt(aiPrompt))}
+                className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-teal-500"
+              >
+                Suggest Pipeline
+              </button>
+            </div>
+            {aiSuggestion && (
+              <div className="mt-3 space-y-2 rounded-2xl border border-slate-200 bg-white/85 p-3 text-xs dark:border-white/10 dark:bg-slate-950/70">
+                {aiSuggestion.explanations.length === 0 ? (
+                  <p className="text-slate-500">
+                    No matching operations detected yet. Try mentioning merge, split, compress, 2-up, stamp, watermark, OCR, or rename.
+                  </p>
+                ) : (
+                  <>
+                    <div className="font-bold text-slate-800 dark:text-slate-200">
+                      Suggested {aiSuggestion.nodes.length}-step workflow:
+                    </div>
+                    <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                      {aiSuggestion.explanations.map((ex, i) => (
+                        <li key={`${ex.type}-${i}`}>
+                          <strong>{i + 1}. {ex.label}</strong> — {ex.reason}
+                        </li>
+                      ))}
+                    </ul>
+                    {aiSuggestion.unsupportedNotes.map((note, idx) => (
+                      <div key={idx} className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                        Note: {note}
+                      </div>
+                    ))}
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          commitNodes(() => aiSuggestion.nodes);
+                          setExpandedId(aiSuggestion.nodes[0]?.id ?? null);
+                          setStudioView("pipeline");
+                          setAiSuggestion(null);
+                          setAiOpen(false);
+                          showToast("Applied suggested workflow — review steps before running!");
+                        }}
+                        className="rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-500"
+                      >
+                        Approve &amp; Load into Pipeline
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiSuggestion(null)}
+                        className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-bold dark:border-white/15"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {studioView === "conversions" ? (
+        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 sm:px-6">
+          <ConversionsPanel />
+        </main>
+      ) : (
+      /* Clean Main 2-Pane Progressive Studio */
       <main className="mx-auto grid w-full max-w-[1320px] flex-1 grid-cols-1 gap-8 px-4 py-6 lg:grid-cols-[1.2fr_0.8fr] sm:px-6">
         {/* LEFT PANE: Progressive Step-by-Step Builder */}
         <div className="flex flex-col gap-5">
@@ -608,18 +883,45 @@ export function StudioWorkspace({
                 </button>
               </div>
             ) : (
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {files.map((f) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {files.map((f, idx) => (
                     <div
                       key={f.id}
-                      className="flex items-center gap-1.5 rounded-full border border-teal-500/25 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-800 dark:text-teal-200"
+                      className="flex items-center gap-1.5 rounded-full border border-teal-500/25 bg-teal-500/10 px-2.5 py-1 text-xs font-semibold text-teal-800 dark:text-teal-200"
                     >
                       <FileText className="h-3.5 w-3.5 text-teal-500" />
-                      <span className="max-w-[150px] truncate">{f.name}</span>
+                      <span className="max-w-[130px] truncate">{f.name}</span>
                       <span className="font-mono text-[10px] opacity-70">
                         {f.pageCount}p · {formatBytes(f.size)}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => moveFile(idx, idx - 1)}
+                        disabled={idx === 0}
+                        title="Move file earlier"
+                        className="rounded p-0.5 hover:bg-teal-500/20 disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveFile(idx, idx + 1)}
+                        disabled={idx === files.length - 1}
+                        title="Move file later"
+                        className="rounded p-0.5 hover:bg-teal-500/20 disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeFile(f.id)}
+                        title="Remove file"
+                        className="rounded p-0.5 text-rose-500 hover:bg-rose-500/20"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -641,6 +943,49 @@ export function StudioWorkspace({
                   </button>
                 </div>
               </div>
+
+              {/* Phase 5: Smart Batch Mode Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] dark:border-white/10">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-500">Batch Mode:</span>
+                  {(
+                    [
+                      { id: "individual", label: "Individual (1→1)" },
+                      { id: "combined", label: "Combined" },
+                      { id: "grouped", label: "Grouped" },
+                      { id: "zip", label: "Batch ZIP" },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setBatchMode(m.id)}
+                      className={cn(
+                        "rounded-full px-2.5 py-0.5 font-bold transition",
+                        batchMode === m.id
+                          ? "bg-teal-600 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300"
+                      )}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                {batchMode === "grouped" && (
+                  <label className="flex items-center gap-1.5 font-semibold text-slate-500">
+                    Group size:
+                    <input
+                      type="number"
+                      min={2}
+                      max={20}
+                      value={groupSize}
+                      onChange={(e) => setGroupSize(Math.max(2, Number(e.target.value)))}
+                      className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-center text-xs dark:border-white/10 dark:bg-slate-950"
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
             )}
           </section>
 
@@ -658,14 +1003,77 @@ export function StudioWorkspace({
 
           {/* STEP 2: Inline Expanding Step Flow */}
           <section className="space-y-2.5">
-            <div className="flex items-center justify-between px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
                 2. Your Flow Steps ({nodes.filter((n) => n.enabled).length} active)
               </span>
-              <span className="text-[11px] text-slate-400">
-                Click any step to edit · Drag to reorder
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={past.length === 0}
+                  title="Undo step change"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-teal-500/40 disabled:opacity-35 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                >
+                  <Undo2 className="h-3 w-3" /> Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={future.length === 0}
+                  title="Redo step change"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-teal-500/40 disabled:opacity-35 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                >
+                  <Redo2 className="h-3 w-3" /> Redo
+                </button>
+                <input
+                  ref={jsonImportRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(e) => handleImportJson(e.target.files?.[0] ?? null)}
+                />
+                <button
+                  type="button"
+                  onClick={() => jsonImportRef.current?.click()}
+                  title="Import pipeline JSON"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-teal-500/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                >
+                  <Upload className="h-3 w-3" /> Import
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  title="Export pipeline JSON"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-teal-500/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                >
+                  <FileDown className="h-3 w-3" /> Export
+                </button>
+              </div>
             </div>
+
+            {(!validation.valid || validation.warnings.length > 0) && (
+              <div className="space-y-1">
+                {validation.errors.map((err, i) => (
+                  <div
+                    key={`err-${i}`}
+                    className="flex items-center gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{err}</span>
+                  </div>
+                ))}
+                {validation.warnings.map((w, i) => (
+                  <div
+                    key={`warn-${i}`}
+                    className="flex items-center gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{w}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {nodes.length === 0 && (
               <div className="rounded-3xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500 dark:border-white/15">
@@ -795,6 +1203,20 @@ export function StudioWorkspace({
                           className="rounded p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-25 dark:hover:bg-white/10"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => duplicateNode(node.id)}
+                          title="Duplicate step"
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-teal-600 dark:hover:bg-white/10"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => resetNodeConfig(node.id)}
+                          title="Clear / reset step settings"
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-amber-500 dark:hover:bg-white/10"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => toggleNode(node.id)}
@@ -996,8 +1418,8 @@ export function StudioWorkspace({
             />
 
             <button
-              onClick={handleRun}
-              disabled={running}
+              onClick={() => handleRun()}
+              disabled={running || !validation.valid}
               className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-500 to-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-teal-500/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
             >
               {running ? (
@@ -1005,17 +1427,39 @@ export function StudioWorkspace({
               ) : (
                 <Play className="h-4 w-4 fill-current" />
               )}
-              <span>{running ? "Building PDFs..." : "Run & Download"}</span>
+              <span>
+                {running && batchProgress
+                  ? `Processing ${batchProgress.done}/${batchProgress.total}...`
+                  : running
+                  ? "Building PDFs..."
+                  : "Run & Download"}
+              </span>
             </button>
 
-            {/* Smooth Result Drawer */}
+            {running && batchProgress && (
+              <div className="mt-2 space-y-1">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                  <div
+                    className="h-full bg-teal-500 transition-all"
+                    style={{
+                      width: `${Math.round(
+                        (batchProgress.done / Math.max(1, batchProgress.total)) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <div className="truncate text-[10.5px] text-slate-500">{batchProgress.label}</div>
+              </div>
+            )}
+
+            {/* Smooth Result Drawer + Quality Control Report */}
             <AnimatePresence>
               {result && (
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  className="mt-4 space-y-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-3.5"
+                  className="mt-4 space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-3.5"
                 >
                   <div className="flex items-center justify-between">
                     <div className="text-xs font-extrabold text-emerald-800 dark:text-emerald-200">
@@ -1036,6 +1480,23 @@ export function StudioWorkspace({
                       </button>
                     )}
                   </div>
+
+                  {result.failedFiles && result.failedFiles.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                      <span>
+                        <strong>{result.failedFiles.length} file(s) failed:</strong>{" "}
+                        {result.failedFiles.map((f) => `${f.name} (${f.error})`).join("; ")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRetryFailed}
+                        className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-rose-500"
+                      >
+                        Retry Failed
+                      </button>
+                    </div>
+                  )}
+
                   <div className="space-y-1.5">
                     {result.outputs.map((out, i) => (
                       <div
@@ -1054,12 +1515,76 @@ export function StudioWorkspace({
                       </div>
                     ))}
                   </div>
+
+                  {/* Phase 6: Document Quality Control Report */}
+                  {result.qcReports && result.qcReports.length > 0 && (
+                    <div className="space-y-1.5 border-t border-emerald-500/20 pt-2.5">
+                      <div className="text-[10.5px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                        Quality Control Verification
+                      </div>
+                      {result.qcReports.map((qc, idx) => (
+                        <div
+                          key={`${qc.outputName}-${idx}`}
+                          className="rounded-xl border border-slate-200/70 bg-white/85 p-2.5 text-[10.5px] dark:border-white/10 dark:bg-slate-950/60"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-bold">
+                            <span className="truncate text-slate-900 dark:text-white">
+                              {qc.originalName} → {qc.outputName}
+                            </span>
+                            <span
+                              className={cn(
+                                "rounded-full px-2 py-0.5 text-[9px] uppercase",
+                                qc.status === "passed"
+                                  ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                                  : qc.status === "warning"
+                                  ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                                  : "bg-rose-500/20 text-rose-700 dark:text-rose-300"
+                              )}
+                            >
+                              {qc.status}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-500">
+                            <span>
+                              Size: {formatBytes(qc.originalSize)} → {formatBytes(qc.finalSize)}
+                            </span>
+                            <span>
+                              Pages: {qc.inputPages} → {qc.outputPages}
+                            </span>
+                            <span>{qc.durationMs}ms</span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-1.5 text-[9.5px]">
+                            <span className={qc.checks.opensSuccessfully ? "text-emerald-600" : "text-rose-500"}>
+                              {qc.checks.opensSuccessfully ? "✓ Opens" : "✗ Open failed"}
+                            </span>
+                            <span className={qc.checks.pagesAccountedFor ? "text-emerald-600" : "text-rose-500"}>
+                              {qc.checks.pagesAccountedFor ? "✓ Pages verified" : "✗ Page mismatch"}
+                            </span>
+                            <span className={qc.checks.notCorrupted ? "text-emerald-600" : "text-rose-500"}>
+                              {qc.checks.notCorrupted ? "✓ Valid %PDF" : "✗ Corrupt"}
+                            </span>
+                            {qc.checks.metadataStripped !== null && (
+                              <span className={qc.checks.metadataStripped ? "text-emerald-600" : "text-amber-600"}>
+                                {qc.checks.metadataStripped ? "✓ Metadata stripped" : "! Metadata partial"}
+                              </span>
+                            )}
+                          </div>
+                          {qc.warnings.map((w, wi) => (
+                            <div key={wi} className="mt-1 text-[10px] text-amber-700 dark:text-amber-300">
+                              ⚠ {w}
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
         </aside>
       </main>
+      )}
 
       <Footer />
 
@@ -1151,6 +1676,18 @@ function summarizeNodeFriendly(node: PipelineNode): string {
     }
     case "rename":
       return `Saves as ${previewTokens(String(node.config.template ?? ""))}.pdf`;
+    case "compress":
+      return "Optimizes & rebuilds PDF streams locally";
+    case "crop":
+      return `Crops ${node.config.topMm ?? 10}mm / ${node.config.rightMm ?? 10}mm / ${node.config.bottomMm ?? 10}mm / ${node.config.leftMm ?? 10}mm`;
+    case "deletePages":
+      return `Deletes pages "${String(node.config.pages ?? "1")}"`;
+    case "extractPages":
+      return `Extracts pages "${String(node.config.pages ?? "1")}"`;
+    case "flatten":
+      return "Flattens interactive AcroForm fields permanently";
+    case "ocr":
+      return `Runs local Tesseract OCR (${String(node.config.lang ?? "eng")})`;
     default:
       return "";
   }
@@ -1633,6 +2170,75 @@ function NodeInspector({
           <div className="mt-1.5 text-[10.5px] text-slate-500">
             Preview: <strong className="font-mono">{previewTokens(String(node.config.template ?? ""), sampleFileName)}.pdf</strong>
           </div>
+        </div>
+      )}
+
+      {node.type === "compress" && (
+        <div className="text-xs text-slate-600 dark:text-slate-300">
+          Rebuilds PDF object streams locally to remove unused cross-reference bloat without uploading your document.
+        </div>
+      )}
+
+      {node.type === "crop" && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(
+            [
+              ["topMm", "Top (mm)"],
+              ["rightMm", "Right (mm)"],
+              ["bottomMm", "Bottom (mm)"],
+              ["leftMm", "Left (mm)"],
+            ] as const
+          ).map(([key, label]) => (
+            <div key={key}>
+              <label className={labelCls}>{label}</label>
+              <input
+                type="number"
+                min={0}
+                max={90}
+                className={inputCls}
+                value={Number(node.config[key] ?? 10)}
+                onChange={(e) => onChange(key, Math.max(0, Number(e.target.value)))}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(node.type === "deletePages" || node.type === "extractPages") && (
+        <div>
+          <label className={labelCls}>
+            {node.type === "deletePages"
+              ? "Pages to delete (e.g. 2, 4-6)"
+              : "Pages to extract (e.g. 1-3, 5)"}
+          </label>
+          <input
+            className={inputCls}
+            placeholder="1, 3-4"
+            value={String(node.config.pages ?? "1")}
+            onChange={(e) => onChange("pages", e.target.value)}
+          />
+        </div>
+      )}
+
+      {node.type === "flatten" && (
+        <div className="text-xs text-slate-600 dark:text-slate-300">
+          Flattens fillable PDF form fields into static page content so values cannot be edited after export.
+        </div>
+      )}
+
+      {node.type === "ocr" && (
+        <div>
+          <label className={labelCls}>OCR Language (Tesseract.js in Browser)</label>
+          <select
+            className={inputCls}
+            value={String(node.config.lang ?? "eng")}
+            onChange={(e) => onChange("lang", e.target.value)}
+          >
+            <option value="eng">English (eng)</option>
+            <option value="ara">Arabic (ara)</option>
+            <option value="fra">French (fra)</option>
+            <option value="deu">German (deu)</option>
+          </select>
         </div>
       )}
     </div>

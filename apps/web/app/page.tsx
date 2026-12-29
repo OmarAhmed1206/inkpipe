@@ -64,18 +64,18 @@ export default function HomePage() {
               className="mb-5 inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-3.5 py-1 text-xs font-bold text-teal-700 dark:text-teal-300"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              100% Local in Your Browser · 0 KB Uploaded
+              Local-First Document Automation Studio · Your documents. Your workflow. Your control.
             </motion.div>
 
             <motion.h1
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, delay: 0.05 }}
-              className="text-4xl font-black tracking-tight text-slate-900 sm:text-5xl lg:text-[54px] lg:leading-[1.06] dark:text-white"
+              className="text-4xl font-black tracking-tight text-slate-900 sm:text-5xl lg:text-[50px] lg:leading-[1.06] dark:text-white"
             >
-              Fix PDFs in{" "}
+              Stop processing documents.{" "}
               <span className="bg-gradient-to-r from-teal-500 via-emerald-400 to-teal-300 bg-clip-text text-transparent">
-                one smooth flow.
+                Start automating them.
               </span>
             </motion.h1>
 
@@ -85,8 +85,8 @@ export default function HomePage() {
               transition={{ duration: 0.4, delay: 0.1 }}
               className="mt-5 max-w-lg text-base leading-relaxed text-slate-600 dark:text-slate-300"
             >
-              Add steps one by one, watch your document update live on the page,
-              and export everything in milliseconds without ever uploading a file.
+              Build reusable document workflows, process files in batches, and verify your results.
+              All while keeping your documents under your control.
             </motion.p>
 
             <motion.div

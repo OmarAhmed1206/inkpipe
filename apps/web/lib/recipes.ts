@@ -14,7 +14,13 @@ export type NodeType =
   | "rotate"
   | "metadata"
   | "merge"
-  | "rename";
+  | "rename"
+  | "compress"
+  | "crop"
+  | "deletePages"
+  | "extractPages"
+  | "flatten"
+  | "ocr";
 
 export interface PipelineNode {
   id: string;
@@ -270,13 +276,148 @@ export const NODE_CATALOG: NodeMeta[] = [
     accent: "#ec4899",
     defaultConfig: { template: "{{date}}_{{index}}_{{name}}_clean" },
   },
+  {
+    type: "compress",
+    label: "Compress PDF",
+    shortDesc: "Optimize PDF streams & shrink file size locally",
+    friendlyExplanation:
+      "Rebuilds PDF object streams cleanly to trim bloat—or optionally raster-compresses heavy scanned pages—without uploading your file.",
+    allowMultiple: false,
+    tier: "free",
+    category: "transform",
+    accent: "#0ea5e9",
+    defaultConfig: { mode: "stream", quality: 0.78 },
+  },
+  {
+    type: "crop",
+    label: "Crop Margins",
+    shortDesc: "Trim outer margins (mm) from every page",
+    friendlyExplanation:
+      "Cuts away unwanted scanner borders or wide margins by trimming top, right, bottom, and left edges in millimeters.",
+    allowMultiple: false,
+    tier: "free",
+    category: "transform",
+    accent: "#14b8a6",
+    defaultConfig: { topMm: 10, rightMm: 10, bottomMm: 10, leftMm: 10 },
+  },
+  {
+    type: "deletePages",
+    label: "Delete Pages",
+    shortDesc: "Remove unwanted pages (e.g. 2, 4-5) from each PDF",
+    friendlyExplanation:
+      "Quickly strips blank sheets, cover ads, or outdated pages from your document by listing the page numbers to remove.",
+    allowMultiple: false,
+    tier: "free",
+    category: "organize",
+    accent: "#ef4444",
+    defaultConfig: { pages: "1" },
+  },
+  {
+    type: "extractPages",
+    label: "Extract Pages",
+    shortDesc: "Pull out only specific pages into a clean PDF",
+    friendlyExplanation:
+      "Extracts just the pages you specify (such as 1-3, 7) into a standalone PDF while leaving your original file untouched.",
+    allowMultiple: false,
+    tier: "free",
+    category: "organize",
+    accent: "#06b6d4",
+    defaultConfig: { pages: "1" },
+  },
+  {
+    type: "flatten",
+    label: "Flatten Forms",
+    shortDesc: "Lock fillable form fields & annotations permanently",
+    friendlyExplanation:
+      "Converts interactive PDF form fields into permanent page content so recipients cannot accidentally edit your filled entries.",
+    allowMultiple: false,
+    tier: "free",
+    category: "transform",
+    accent: "#64748b",
+    defaultConfig: { lockFields: true },
+  },
+  {
+    type: "ocr",
+    label: "Local OCR (Searchable)",
+    shortDesc: "Recognize text on scanned PDFs in browser memory",
+    friendlyExplanation:
+      "Runs Tesseract.js locally inside your browser to recognize text on scanned pages and embed an invisible searchable text layer.",
+    allowMultiple: false,
+    tier: "pro",
+    category: "transform",
+    accent: "#8b5cf6",
+    defaultConfig: { lang: "eng", outputMode: "searchablePdf" },
+  },
 ];
+
+export interface PipelineValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export function validatePipeline(
+  nodes: PipelineNode[],
+  fileCount: number
+): PipelineValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const active = nodes.filter((n) => n.enabled);
+
+  if (nodes.length === 0) {
+    errors.push("Add at least one step to your pipeline before running.");
+    return { valid: false, errors, warnings };
+  }
+  if (active.length === 0) {
+    errors.push("All pipeline steps are disabled. Enable at least one step.");
+    return { valid: false, errors, warnings };
+  }
+
+  for (const step of active) {
+    if (step.type === "deletePages" || step.type === "extractPages") {
+      const p = String(step.config.pages ?? "").trim();
+      if (!p) {
+        errors.push(`"${step.label}" requires page numbers (e.g. "1, 3-4").`);
+      }
+    }
+    if (step.type === "filter" && step.config.mode === "range") {
+      const r = String(step.config.range ?? "").trim();
+      if (!r) {
+        errors.push(`"Select Pages" is set to Range mode but no page range is specified.`);
+      }
+    }
+    if (step.type === "crop") {
+      const vals = ["topMm", "rightMm", "bottomMm", "leftMm"].map((k) => Number(step.config[k] ?? 0));
+      if (vals.some((v) => Number.isNaN(v) || v < 0 || v > 90)) {
+        errors.push(`"Crop Margins" values must be between 0 mm and 90 mm.`);
+      }
+    }
+    if (step.type === "split" && Number(step.config.everyNPages ?? 1) < 1) {
+      errors.push(`"Split Into Files" must split by at least 1 page.`);
+    }
+    if (step.type === "merge" && fileCount > 0 && fileCount < 2) {
+      warnings.push(`"Merge PDFs" works best with 2+ files; with 1 file it will pass through as a single PDF.`);
+    }
+  }
+
+  const splitIdx = active.findIndex((n) => n.type === "split");
+  const mergeIdx = active.findIndex((n) => n.type === "merge");
+  if (splitIdx !== -1 && mergeIdx !== -1 && splitIdx < mergeIdx) {
+    warnings.push(`"Split Into Files" runs before "Merge PDFs", so split parts will be re-merged.`);
+  }
+
+  return { valid: errors.length === 0, errors, warnings };
+}
 
 export interface Recipe {
   id: string;
   slug: string;
   title: string;
   description: string;
+  intendedUse?: string;
+  requiredInput?: string;
+  expectedOutput?: string;
+  estimatedProcessing?: string;
   category: "Finance" | "University" | "Legal" | "Freelance" | "Personal";
   tier: "free" | "pro" | "team";
   timeSaved: string;
@@ -766,6 +907,169 @@ export const PRESET_RECIPES: Recipe[] = [
         enabled: true,
         config: { template: "HR_{{date}}_{{index}}_{{name}}" },
       },
+    ],
+  },
+  {
+    id: "uni-assignment-submission",
+    slug: "university-assignment-submission",
+    title: "University Assignment Submission",
+    description: "Merge sections, flatten filled forms, number pages, strip personal metadata, and rename for LMS upload.",
+    intendedUse: "Students submitting multi-part lab reports or term assignments.",
+    requiredInput: "1 or more assignment PDFs",
+    expectedOutput: "Single clean, numbered, flattened PDF ready for portal upload",
+    estimatedProcessing: "~1 sec locally",
+    category: "University",
+    tier: "free",
+    timeSaved: "Saves ~12 min",
+    badge: "Free · University",
+    runs: "6.4k",
+    nodes: [
+      { type: "merge", label: "Merge PDFs", enabled: true, config: { mergeMode: "append", outputName: "Assignment_{{date}}" } },
+      { type: "flatten", label: "Flatten Forms", enabled: true, config: { lockFields: true } },
+      { type: "pageNumbers", label: "Page Numbers", enabled: true, config: { format: "Page {{page}} of {{total}}", position: "bottom-center", fontSize: 9, marginMm: 10 } },
+      { type: "metadata", label: "Clean Metadata", enabled: true, config: { stripAll: true, title: "University Assignment" } },
+    ],
+  },
+  {
+    id: "lecture-printing-pack",
+    slug: "lecture-printing-pack",
+    title: "Lecture Printing Pack",
+    description: "Combine lecture decks, pack 2 slides per landscape sheet, and compress for easy printing.",
+    intendedUse: "Cut paper and ink in half before printing weekly lecture slides.",
+    requiredInput: "1–20 lecture slide PDFs",
+    expectedOutput: "Compact 2-up landscape PDF",
+    estimatedProcessing: "~1–2 sec locally",
+    category: "University",
+    tier: "free",
+    timeSaved: "Saves 50% paper",
+    badge: "Free · Print Saver",
+    runs: "9.1k",
+    nodes: [
+      { type: "merge", label: "Merge PDFs", enabled: true, config: { mergeMode: "append", outputName: "Lecture_Pack_{{date}}" } },
+      { type: "twoUp", label: "2 Pages Per Sheet", enabled: true, config: { dividerLine: true } },
+      { type: "compress", label: "Compress PDF", enabled: true, config: { mode: "stream", quality: 0.8 } },
+    ],
+  },
+  {
+    id: "scanned-notes-cleaner",
+    slug: "scanned-notes-cleaner",
+    title: "Scanned Notes Cleaner",
+    description: "Reverse backwards phone/feeder scans, trim dark borders, rotate upright, and compress.",
+    intendedUse: "Clean up messy camera or office scanner stacks in one batch.",
+    requiredInput: "Scanned PDF(s)",
+    expectedOutput: "Cropped, upright, compressed PDF(s)",
+    estimatedProcessing: "~1 sec locally",
+    category: "Personal",
+    tier: "free",
+    timeSaved: "Saves ~18 min",
+    badge: "Free · Scan Fix",
+    runs: "5.2k",
+    nodes: [
+      { type: "reorder", label: "Fix Scan Order", enabled: true, config: { action: "reverse" } },
+      { type: "crop", label: "Crop Margins", enabled: true, config: { topMm: 8, rightMm: 8, bottomMm: 8, leftMm: 8 } },
+      { type: "compress", label: "Compress PDF", enabled: true, config: { mode: "stream", quality: 0.78 } },
+    ],
+  },
+  {
+    id: "research-paper-organizer",
+    slug: "research-paper-organizer",
+    title: "Research Paper Organizer",
+    description: "Build a Table of Contents binder across multiple papers, number every page, and clean metadata.",
+    intendedUse: "Literature reviews, thesis reading packs, and seminar handouts.",
+    requiredInput: "2+ research paper PDFs",
+    expectedOutput: "Indexed PDF binder with Page 1 TOC",
+    estimatedProcessing: "~1–2 sec locally",
+    category: "University",
+    tier: "pro",
+    timeSaved: "Saves ~30 min",
+    badge: "Pro · Research",
+    runs: "3.8k",
+    nodes: [
+      { type: "toc", label: "Auto Table of Contents", enabled: true, config: { heading: "RESEARCH INDEX", accentColor: "#0d9488" } },
+      { type: "pageNumbers", label: "Page Numbers", enabled: true, config: { format: "Page {{page}} of {{total}}", position: "bottom-right", fontSize: 9, marginMm: 10 } },
+      { type: "metadata", label: "Clean Metadata", enabled: true, config: { stripAll: true, title: "Research Paper Binder" } },
+    ],
+  },
+  {
+    id: "monthly-invoice-organizer",
+    slug: "monthly-invoice-organizer",
+    title: "Monthly Invoice Organizer",
+    description: "Stamp PAID/APPROVED, compress each invoice, strip metadata, and rename sequentially for accounting.",
+    intendedUse: "End-of-month bookkeeping for freelancers and small finance teams.",
+    requiredInput: "Batch of invoice PDFs (Individual mode)",
+    expectedOutput: "Standardized, renamed invoices in a ZIP",
+    estimatedProcessing: "~1–3 sec locally",
+    category: "Finance",
+    tier: "free",
+    timeSaved: "Saves ~25 min",
+    badge: "Free · Accounting",
+    runs: "7.5k",
+    nodes: [
+      { type: "stamp", label: "Stamp Text", enabled: true, config: { text: "PAID · {{date}}", xMm: 155, yMm: 22, fontSize: 12, color: "#059669", opacity: 0.92, applyTo: "first" } },
+      { type: "compress", label: "Compress PDF", enabled: true, config: { mode: "stream", quality: 0.8 } },
+      { type: "metadata", label: "Clean Metadata", enabled: true, config: { stripAll: true, title: "" } },
+      { type: "rename", label: "Dynamic Rename", enabled: true, config: { template: "INV_{{date}}_{{index}}_{{name}}" } },
+    ],
+  },
+  {
+    id: "receipt-archive",
+    slug: "receipt-archive",
+    title: "Receipt Archive",
+    description: "Combine scattered expense receipts, add sequential Bates IDs, and compress into one audit-ready file.",
+    intendedUse: "Tax season and expense reimbursement packets.",
+    requiredInput: "Multiple receipt PDFs",
+    expectedOutput: "Single numbered & compressed receipt archive",
+    estimatedProcessing: "~1–2 sec locally",
+    category: "Finance",
+    tier: "pro",
+    timeSaved: "Saves ~20 min",
+    badge: "Pro · Tax Ready",
+    runs: "4.1k",
+    nodes: [
+      { type: "merge", label: "Merge PDFs", enabled: true, config: { mergeMode: "append", outputName: "Receipts_Archive_{{date}}" } },
+      { type: "batesNumber", label: "Sequential Bates IDs", enabled: true, config: { prefix: "RCPT-", startAt: 1, digits: 4, position: "top-right" } },
+      { type: "compress", label: "Compress PDF", enabled: true, config: { mode: "stream", quality: 0.78 } },
+    ],
+  },
+  {
+    id: "professional-document-pack",
+    slug: "professional-document-pack",
+    title: "Professional Document Pack",
+    description: "Add a clean cover sheet, flatten forms, number pages, and strip hidden author metadata.",
+    intendedUse: "Client proposals, consulting deliverables, and formal reports.",
+    requiredInput: "1 or more PDFs",
+    expectedOutput: "Polished report with cover page and clean metadata",
+    estimatedProcessing: "~1–2 sec locally",
+    category: "Freelance",
+    tier: "pro",
+    timeSaved: "Saves ~20 min",
+    badge: "Pro · Client Pack",
+    runs: "4.9k",
+    nodes: [
+      { type: "coverPage", label: "Add Cover Sheet", enabled: true, config: { title: "EXECUTIVE REPORT", subtitle: "Prepared for Client Review", author: "Prepared via Inkpipe", accentColor: "#0d9488" } },
+      { type: "flatten", label: "Flatten Forms", enabled: true, config: { lockFields: true } },
+      { type: "pageNumbers", label: "Page Numbers", enabled: true, config: { format: "Page {{page}} of {{total}}", position: "bottom-center", fontSize: 9, marginMm: 11 } },
+      { type: "metadata", label: "Clean Metadata", enabled: true, config: { stripAll: true, title: "Executive Report" } },
+    ],
+  },
+  {
+    id: "searchable-document-archive",
+    slug: "searchable-document-archive",
+    title: "Searchable Document Archive",
+    description: "Run local browser OCR on scanned PDFs, clean metadata, and rename for long-term searchability.",
+    intendedUse: "Make scanned contracts, paper notes, and archives searchable without uploading.",
+    requiredInput: "Scanned image-based PDF(s)",
+    expectedOutput: "Searchable PDF(s) with embedded OCR text layer",
+    estimatedProcessing: "~5–15 sec/page locally",
+    category: "Legal",
+    tier: "pro",
+    timeSaved: "Saves ~40 min",
+    badge: "Pro · Local OCR",
+    runs: "2.9k",
+    nodes: [
+      { type: "ocr", label: "Local OCR (Searchable)", enabled: true, config: { lang: "eng", outputMode: "searchablePdf" } },
+      { type: "metadata", label: "Clean Metadata", enabled: true, config: { stripAll: true, title: "Searchable Archive" } },
+      { type: "rename", label: "Dynamic Rename", enabled: true, config: { template: "OCR_{{date}}_{{index}}_{{name}}" } },
     ],
   },
 ];

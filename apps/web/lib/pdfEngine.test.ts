@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { unzipSync } from "fflate";
-import { generateDemoPdfs, runPipeline } from "./pdfEngine";
-import { makeNode } from "./recipes";
+import { generateDemoPdfs, runBatchPipeline, runPipeline } from "./pdfEngine";
+import { makeNode, validatePipeline } from "./recipes";
+import { imagesToPdf, markdownOrHtmlToPdf } from "./conversions";
+import { suggestPipelineFromPrompt } from "./aiPlanner";
 
 describe("Inkpipe PDF Engine — All 12 Tools", () => {
   it("runs filter (range) and reduces pages accurately", async () => {
@@ -131,5 +133,101 @@ describe("Inkpipe PDF Engine — All 12 Tools", () => {
 
     const unzipped = unzipSync(res.zipBytes!);
     expect(Object.keys(unzipped)).toContain("TEST_01_Invoice_2041_Acme_2p.pdf");
+  });
+
+  it("supports compress, crop, deletePages, extractPages, and flatten operations", async () => {
+    const demos = await generateDemoPdfs();
+    const del = makeNode("deletePages");
+    del.config = { pages: "2" };
+    const crop = makeNode("crop");
+    crop.config = { topMm: 10, rightMm: 10, bottomMm: 10, leftMm: 10 };
+    const flatten = makeNode("flatten");
+    const compress = makeNode("compress");
+
+    const res = await runPipeline([demos[0]], [del, crop, flatten, compress]);
+    expect(res.outputs).toHaveLength(1);
+    expect(res.outputs[0].pageCount).toBe(1);
+    const outDoc = await PDFDocument.load(res.outputs[0].bytes);
+    const cropBox = outDoc.getPages()[0].getCropBox();
+    expect(cropBox.width).toBeLessThan(595.28);
+
+    const ext = makeNode("extractPages");
+    ext.config = { pages: "2" };
+    const resExt = await runPipeline([demos[0]], [ext]);
+    expect(resExt.outputs[0].pageCount).toBe(1);
+  });
+
+  it("converts Markdown, HTML, and PNG images to valid local PDFs", async () => {
+    const mdPdf = await markdownOrHtmlToPdf("# Hello Inkpipe\n\n- Local conversion", "markdown", "MD Test");
+    const loadedMd = await PDFDocument.load(mdPdf);
+    expect(loadedMd.getPageCount()).toBe(1);
+
+    const htmlPdf = await markdownOrHtmlToPdf("<h1>HTML</h1><p>Paragraph text</p>", "html", "HTML Test");
+    const loadedHtml = await PDFDocument.load(htmlPdf);
+    expect(loadedHtml.getPageCount()).toBe(1);
+
+    // Minimal valid 1x1 transparent PNG
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const pngBytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
+    const imgPdf = await imagesToPdf([{ name: "pixel.png", mime: "image/png", bytes: pngBytes }]);
+    const loadedImg = await PDFDocument.load(imgPdf);
+    expect(loadedImg.getPageCount()).toBe(1);
+  });
+
+  it("validates pipeline configs before execution", () => {
+    expect(validatePipeline([], 1).valid).toBe(false);
+    const del = makeNode("deletePages");
+    del.config = { pages: "" };
+    expect(validatePipeline([del], 1).valid).toBe(false);
+
+    const split = makeNode("split");
+    const merge = makeNode("merge");
+    const v = validatePipeline([split, merge], 2);
+    expect(v.valid).toBe(true);
+    expect(v.warnings.length).toBeGreaterThan(0);
+  });
+
+  it("runs Smart Batch modes (individual, grouped, zip) with QC verification and isolates corrupted PDFs", async () => {
+    const demos = await generateDemoPdfs();
+    const corrupt = {
+      id: "bad_1",
+      name: "Corrupt.pdf",
+      size: 12,
+      bytes: new TextEncoder().encode("NOT_A_PDF"),
+      pageCount: 1,
+    };
+    const meta = makeNode("metadata");
+    meta.config = { stripAll: true, title: "" };
+    const stamp = makeNode("stamp");
+
+    const res = await runBatchPipeline([demos[0], corrupt, demos[1]], [stamp, meta], {
+      mode: "individual",
+    });
+
+    expect(res.outputs).toHaveLength(2);
+    expect(res.failedFiles).toHaveLength(1);
+    expect(res.failedFiles![0].name).toBe("Corrupt.pdf");
+    expect(res.qcReports).toHaveLength(3);
+    expect(res.qcReports![0].checks.opensSuccessfully).toBe(true);
+    expect(res.qcReports![0].checks.metadataStripped).toBe(true);
+    expect(res.qcReports![1].status).toBe("failed");
+
+    const resGrouped = await runBatchPipeline(demos, [meta], { mode: "grouped", groupSize: 2 });
+    expect(resGrouped.outputs).toHaveLength(2);
+
+    const resZip = await runBatchPipeline([demos[0]], [meta], { mode: "zip" });
+    expect(resZip.zipBytes).not.toBeNull();
+  });
+
+  it("maps natural-language prompt to supported pipeline steps without inventing unsupported ones", () => {
+    const plan = suggestPipelineFromPrompt(
+      "I have 10 lecture PDFs. Merge them, arrange two pages per sheet, make them grayscale, and compress the result."
+    );
+    const types = plan.nodes.map((n) => n.type);
+    expect(types).toContain("merge");
+    expect(types).toContain("twoUp");
+    expect(types).toContain("compress");
+    expect(plan.unsupportedNotes.length).toBeGreaterThan(0);
   });
 });

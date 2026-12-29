@@ -14,6 +14,9 @@ import {
   Lock,
   Crown,
   Sparkles,
+  Copy,
+  FileDown,
+  Upload,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -225,6 +228,25 @@ export default function RecipesPage() {
                       {r.description}
                     </p>
 
+                    {(r.intendedUse || r.expectedOutput) && (
+                      <div className="mt-3 space-y-1 rounded-xl border border-slate-200/70 bg-slate-50/70 p-2.5 text-[10.5px] text-slate-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300">
+                        {r.intendedUse && (
+                          <div><strong>Use:</strong> {r.intendedUse}</div>
+                        )}
+                        {r.requiredInput && (
+                          <div><strong>Input:</strong> {r.requiredInput}</div>
+                        )}
+                        {r.expectedOutput && (
+                          <div><strong>Output:</strong> {r.expectedOutput}</div>
+                        )}
+                        {r.estimatedProcessing && (
+                          <div className="font-mono text-[10px] text-teal-600 dark:text-teal-300">
+                            {r.estimatedProcessing}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Connected Flow Pills */}
                     <div className="mt-4 flex flex-wrap items-center gap-1">
                       {r.nodes.map((n, idx) => (
@@ -240,7 +262,7 @@ export default function RecipesPage() {
                     </div>
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between border-t border-slate-200/70 pt-3.5 text-xs font-extrabold dark:border-white/10">
+                  <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-3.5 text-xs font-extrabold dark:border-white/10">
                     {unlocked ? (
                       <span className="flex items-center gap-1.5 text-teal-600 dark:text-teal-300">
                         <Layers className="h-3.5 w-3.5" /> Open in Studio
@@ -250,7 +272,55 @@ export default function RecipesPage() {
                         <Lock className="h-3.5 w-3.5" /> Unlock with {r.tier.toUpperCase()}
                       </span>
                     )}
-                    <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-teal-500" />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        title="Duplicate into My Browser Recipes"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const cloned = {
+                            name: `${r.title} (Copy)`,
+                            savedAt: new Date().toISOString(),
+                            nodes: r.nodes.map((n) => ({
+                              ...n,
+                              id: `${n.type}_${Math.random().toString(36).slice(2, 8)}`,
+                              config: { ...n.config },
+                            })),
+                          };
+                          const next = [cloned, ...saved].slice(0, 20);
+                          setSaved(next);
+                          localStorage.setItem("inkpipe-saved-recipes", JSON.stringify(next));
+                          setToast(`Duplicated "${r.title}" to My Saved Flows!`);
+                          setTimeout(() => setToast(null), 2400);
+                        }}
+                        className="rounded-lg border border-slate-200 p-1 text-slate-500 hover:border-teal-500 hover:text-teal-600 dark:border-white/10"
+                      >
+                        <Copy className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Export Recipe JSON"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const blob = new Blob(
+                            [JSON.stringify({ name: r.title, nodes: r.nodes }, null, 2)],
+                            { type: "application/json" }
+                          );
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `${r.slug}.inkpipe.json`;
+                          a.click();
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        }}
+                        className="rounded-lg border border-slate-200 p-1 text-slate-500 hover:border-teal-500 hover:text-teal-600 dark:border-white/10"
+                      >
+                        <FileDown className="h-3 w-3" />
+                      </button>
+                      <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-teal-500" />
+                    </div>
                   </div>
                 </Link>
               </motion.div>
