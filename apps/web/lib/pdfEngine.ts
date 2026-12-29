@@ -1,9 +1,9 @@
 "use client";
 
-import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRawStream, StandardFonts, degrees, rgb } from "pdf-lib";
 import { zipSync } from "fflate";
 import { type PipelineNode } from "./recipes";
-import { runLocalOcrOnPdf } from "./conversions";
+import { pdfToImages, runLocalOcrOnPdf } from "./conversions";
 import { todayStamp } from "./utils";
 
 const MM_TO_PT = 2.8346456693;
@@ -76,6 +76,14 @@ export interface RunLogEntry {
 
 export type BatchMode = "individual" | "combined" | "grouped" | "zip";
 
+export type QcVerificationStatus = "PASS" | "WARNING" | "FAIL" | "NOT VERIFIED";
+
+export interface OperationQcCheck {
+  operation: string;
+  status: QcVerificationStatus;
+  detail: string;
+}
+
 export interface QualityChecks {
   opensSuccessfully: boolean;
   pagesAccountedFor: boolean;
@@ -83,6 +91,7 @@ export interface QualityChecks {
   metadataStripped: boolean | null;
   operationsApplied: boolean;
   downloadable: boolean;
+  operationChecks: OperationQcCheck[];
 }
 
 export interface QualityReportItem {
@@ -90,10 +99,12 @@ export interface QualityReportItem {
   outputName: string;
   originalSize: number;
   finalSize: number;
+  savedBytes: number;
+  savedPercent: number;
   inputPages: number;
   outputPages: number;
   operationsExecuted: string[];
-  status: "passed" | "warning" | "failed";
+  status: QcVerificationStatus;
   errors: string[];
   warnings: string[];
   durationMs: number;
@@ -459,6 +470,7 @@ export async function runPipeline(
       const wMm = Math.max(8, Number(node.config.widthMm ?? 60));
       const hMm = Math.max(4, Number(node.config.heightMm ?? 12));
       const applyTo = String(node.config.applyTo ?? "first");
+      const redactMode = String(node.config.mode ?? "mask");
 
       let boxed = 0;
       for (const item of working) {
@@ -473,7 +485,28 @@ export async function runPipeline(
           boxed++;
         });
       }
-      detail = `Applied black-out box to ${boxed} page(s)`;
+
+      if (redactMode === "raster" && typeof document !== "undefined") {
+        const next: { name: string; doc: PDFDocument }[] = [];
+        for (const item of working) {
+          const maskedBytes = await item.doc.save();
+          const rendered = await pdfToImages(maskedBytes, "png", item.name, 1.5);
+          const rasterDoc = await PDFDocument.create();
+          const origPages = item.doc.getPages();
+          for (let p = 0; p < rendered.length; p++) {
+            const emb = await rasterDoc.embedPng(rendered[p].bytes);
+            const w = origPages[p]?.getWidth() ?? 595.28;
+            const h = origPages[p]?.getHeight() ?? 841.89;
+            const page = rasterDoc.addPage([w, h]);
+            page.drawImage(emb, { x: 0, y: 0, width: w, height: h });
+          }
+          next.push({ name: item.name, doc: rasterDoc });
+        }
+        working = next;
+        detail = `Applied permanent raster burn-in redaction on ${boxed} page(s)`;
+      } else {
+        detail = `Applied visual mask box to ${boxed} page(s) (vector text remains underneath unless Raster Burn-In is enabled)`;
+      }
     } else if (node.type === "coverPage") {
       const title = String(node.config.title ?? "DOCUMENT REPORT").replaceAll("{{date}}", todayStamp());
       const subtitle = String(node.config.subtitle ?? "").replaceAll("{{date}}", todayStamp());
@@ -738,16 +771,94 @@ export async function runPipeline(
       });
       detail = `Renamed ${working.length} file(s)`;
     } else if (node.type === "compress") {
+      const mode = String(node.config.mode ?? "recompress");
+      const quality = Math.min(0.95, Math.max(0.3, Number(node.config.quality ?? 0.72)));
       const next: { name: string; doc: PDFDocument }[] = [];
+      let recompressedImages = 0;
+
       for (const item of working) {
-        // Rebuild clean PDF with object streams to strip orphaned objects and unused xref bloat
+        const beforeBytes = await item.doc.save({ useObjectStreams: true });
+
+        if (mode === "raster" && typeof document !== "undefined") {
+          const scale = quality >= 0.8 ? 1.4 : quality >= 0.65 ? 1.15 : 0.95;
+          const rendered = await pdfToImages(beforeBytes, "jpg", item.name, scale);
+          const rasterDoc = await PDFDocument.create();
+          const origPages = item.doc.getPages();
+          for (let p = 0; p < rendered.length; p++) {
+            const emb = await rasterDoc.embedJpg(rendered[p].bytes);
+            const w = origPages[p]?.getWidth() ?? 595.28;
+            const h = origPages[p]?.getHeight() ?? 841.89;
+            const page = rasterDoc.addPage([w, h]);
+            page.drawImage(emb, { x: 0, y: 0, width: w, height: h });
+          }
+          const rasterBytes = await rasterDoc.save({ useObjectStreams: true });
+          if (rasterBytes.byteLength < beforeBytes.byteLength) {
+            next.push({ name: item.name, doc: rasterDoc });
+          } else {
+            next.push({ name: item.name, doc: await PDFDocument.load(beforeBytes) });
+          }
+          continue;
+        }
+
+        // Lossless rebuild + optional browser embedded JPEG recompression (preserves all vector text!)
         const rebuilt = await PDFDocument.create();
         const copied = await rebuilt.copyPages(item.doc, item.doc.getPageIndices());
         copied.forEach((p) => rebuilt.addPage(p));
-        next.push({ name: item.name, doc: rebuilt });
+
+        if (mode === "recompress" && typeof document !== "undefined") {
+          const indirects = rebuilt.context.enumerateIndirectObjects();
+          for (const [, obj] of indirects) {
+            if (!(obj instanceof PDFRawStream)) continue;
+            if (obj.dict.get(PDFName.of("Subtype")) !== PDFName.of("Image")) continue;
+            const filter = obj.dict.get(PDFName.of("Filter"))?.toString() ?? "";
+            if (!filter.includes("DCTDecode")) continue;
+            try {
+              const origImgBytes = obj.contents;
+              const blob = new Blob([origImgBytes.slice().buffer], { type: "image/jpeg" });
+              const bmp = await createImageBitmap(blob);
+              const maxDim = quality >= 0.8 ? 1600 : quality >= 0.65 ? 1200 : 900;
+              const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+              const w = Math.max(1, Math.round(bmp.width * scale));
+              const h = Math.max(1, Math.round(bmp.height * scale));
+              const canvas = document.createElement("canvas");
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              if (!ctx) continue;
+              ctx.drawImage(bmp, 0, 0, w, h);
+              bmp.close();
+              const newBlob = await new Promise<Blob | null>((res) =>
+                canvas.toBlob((b) => res(b), "image/jpeg", quality)
+              );
+              if (newBlob && newBlob.size < origImgBytes.byteLength) {
+                const newArr = new Uint8Array(await newBlob.arrayBuffer());
+                (obj as unknown as { contents: Uint8Array }).contents = newArr;
+                obj.dict.set(PDFName.of("Width"), rebuilt.context.obj(w));
+                obj.dict.set(PDFName.of("Height"), rebuilt.context.obj(h));
+                obj.dict.set(PDFName.of("Length"), rebuilt.context.obj(newArr.byteLength));
+                recompressedImages++;
+              }
+            } catch {
+              // Keep original image stream if browser cannot decode
+            }
+          }
+        }
+
+        const afterBytes = await rebuilt.save({ useObjectStreams: true });
+        if (afterBytes.byteLength <= beforeBytes.byteLength) {
+          next.push({ name: item.name, doc: rebuilt });
+        } else {
+          // Never return a larger file from compression step
+          next.push({ name: item.name, doc: await PDFDocument.load(beforeBytes) });
+        }
       }
       working = next;
-      detail = `Optimized & rebuilt PDF object streams on ${working.length} file(s)`;
+      detail =
+        mode === "raster"
+          ? `Raster-compressed ${working.length} file(s) at ${Math.round(quality * 100)}% quality`
+          : recompressedImages > 0
+          ? `Recompressed ${recompressedImages} embedded image(s) + rebuilt streams`
+          : `Lossless stream optimization on ${working.length} file(s)`;
     } else if (node.type === "crop") {
       const topPt = Math.max(0, Number(node.config.topMm ?? 10)) * MM_TO_PT;
       const rightPt = Math.max(0, Number(node.config.rightMm ?? 10)) * MM_TO_PT;
@@ -868,6 +979,7 @@ export async function verifyOutputPdf(params: {
   const active = nodes.filter((n) => n.enabled);
   const errors: string[] = [];
   const warnings: string[] = [];
+  const operationChecks: OperationQcCheck[] = [];
 
   const headerStr = new TextDecoder().decode(output.bytes.slice(0, 5));
   const notCorrupted = output.bytes.byteLength > 0 && headerStr === "%PDF-";
@@ -882,45 +994,128 @@ export async function verifyOutputPdf(params: {
     actualPages = reloaded.getPageCount();
     pagesAccountedFor = actualPages === output.pageCount && actualPages > 0;
 
-    const metaNode = active.find((n) => n.type === "metadata");
-    if (metaNode && Boolean(metaNode.config.stripAll ?? true)) {
-      const author = (reloaded.getAuthor() ?? "").trim();
-      const subject = (reloaded.getSubject() ?? "").trim();
-      metadataStripped = author === "" && subject === "";
-      if (!metadataStripped) {
-        warnings.push("Author/Subject metadata fields were not completely empty after save.");
+    for (const step of active) {
+      if (step.type === "metadata" && Boolean(step.config.stripAll ?? true)) {
+        const author = (reloaded.getAuthor() ?? "").trim();
+        const subject = (reloaded.getSubject() ?? "").trim();
+        metadataStripped = author === "" && subject === "";
+        operationChecks.push({
+          operation: step.label,
+          status: metadataStripped ? "PASS" : "WARNING",
+          detail: metadataStripped
+            ? "Verified Author & Subject fields are empty."
+            : "Author/Subject fields not completely empty.",
+        });
+        if (!metadataStripped) warnings.push("Author/Subject metadata fields were not empty.");
+      } else if (step.type === "merge") {
+        const ok = actualPages > 0;
+        operationChecks.push({
+          operation: step.label,
+          status: ok ? "PASS" : "FAIL",
+          detail: `Merged output contains ${actualPages} page(s) (from ${inputPages} input page(s)).`,
+        });
+      } else if (step.type === "deletePages") {
+        const reduced = actualPages < inputPages;
+        operationChecks.push({
+          operation: step.label,
+          status: reduced ? "PASS" : "WARNING",
+          detail: reduced
+            ? `Verified page count reduced (${inputPages}p → ${actualPages}p).`
+            : `Page count stayed ${actualPages}p (specified pages may be out of range).`,
+        });
+        if (!reduced) warnings.push(`Delete Pages did not reduce page count (${actualPages}p).`);
+      } else if (step.type === "extractPages") {
+        const ok = actualPages > 0 && actualPages <= inputPages;
+        operationChecks.push({
+          operation: step.label,
+          status: ok ? "PASS" : "FAIL",
+          detail: `Extracted ${actualPages} page(s) from ${inputPages} input page(s).`,
+        });
+      } else if (step.type === "rotate") {
+        const expectedDeg = Number(step.config.degrees ?? 90) % 360;
+        const actualDeg = reloaded.getPages()[0]?.getRotation().angle ?? 0;
+        operationChecks.push({
+          operation: step.label,
+          status: actualDeg !== 0 || expectedDeg === 0 ? "PASS" : "NOT VERIFIED",
+          detail: `Page 1 rotation angle is ${actualDeg}°.`,
+        });
+      } else if (step.type === "compress") {
+        const saved = originalSize - output.bytes.byteLength;
+        const pct = originalSize > 0 ? Math.round((saved / originalSize) * 100) : 0;
+        if (saved > 0) {
+          operationChecks.push({
+            operation: step.label,
+            status: "PASS",
+            detail: `Reduced size by ${pct}% (${saved} bytes saved).`,
+          });
+        } else {
+          operationChecks.push({
+            operation: step.label,
+            status: "WARNING",
+            detail: "No size reduction achieved (file was already tightly compressed).",
+          });
+          warnings.push("Compression achieved 0% savings — file was already optimized.");
+        }
+      } else if (step.type === "redact") {
+        const rMode = String(step.config.mode ?? "mask");
+        if (rMode === "raster") {
+          operationChecks.push({
+            operation: step.label,
+            status: "PASS",
+            detail: "Raster burn-in mode flattened page to image (underlying vector text removed).",
+          });
+        } else {
+          operationChecks.push({
+            operation: step.label,
+            status: "WARNING",
+            detail: "Visual mask only — underlying selectable text is NOT permanently removed.",
+          });
+          warnings.push("Visual Mask mode only covers text visually; use Raster Burn-In for permanent redaction.");
+        }
+      } else if (step.type === "ocr") {
+        const creator = reloaded.getCreator() ?? "";
+        const ok = creator.includes("OCR");
+        operationChecks.push({
+          operation: step.label,
+          status: ok ? "PASS" : "NOT VERIFIED",
+          detail: ok ? "Searchable OCR PDF layer generated." : "Could not independently verify OCR text layer.",
+        });
+      } else {
+        operationChecks.push({
+          operation: step.label,
+          status: "NOT VERIFIED",
+          detail: "Executed in pipeline; visual/semantic effect requires user preview.",
+        });
       }
     }
   } catch (err) {
     errors.push(`Output PDF failed integrity reload: ${(err as Error).message}`);
   }
 
-  if (active.some((n) => n.type === "redact")) {
-    warnings.push(
-      "Black-Out Redact draws opaque vector boxes; underlying selectable text is not rasterized out."
-    );
-  }
-  if (active.some((n) => n.type === "compress") && output.bytes.byteLength >= originalSize) {
-    warnings.push(
-      "Stream optimization completed, but this PDF was already tightly compressed."
-    );
-  }
-
   const operationsApplied = logs.length === active.length;
   const downloadable = output.bytes instanceof Uint8Array && output.bytes.byteLength > 0;
+  const savedBytes = originalSize - output.bytes.byteLength;
+  const savedPercent = originalSize > 0 ? Math.round((savedBytes / originalSize) * 100) : 0;
 
-  const status: QualityReportItem["status"] =
-    !opensSuccessfully || !notCorrupted || !pagesAccountedFor || errors.length > 0
-      ? "failed"
-      : warnings.length > 0
-      ? "warning"
-      : "passed";
+  const hasFail = !opensSuccessfully || !notCorrupted || !pagesAccountedFor || errors.length > 0 || operationChecks.some((c) => c.status === "FAIL");
+  const hasWarn = warnings.length > 0 || operationChecks.some((c) => c.status === "WARNING");
+  const allNotVerified = operationChecks.length > 0 && operationChecks.every((c) => c.status === "NOT VERIFIED");
+
+  const status: QcVerificationStatus = hasFail
+    ? "FAIL"
+    : hasWarn
+    ? "WARNING"
+    : allNotVerified
+    ? "NOT VERIFIED"
+    : "PASS";
 
   return {
     originalName,
     outputName: output.name,
     originalSize,
     finalSize: output.bytes.byteLength,
+    savedBytes,
+    savedPercent,
     inputPages,
     outputPages: actualPages || output.pageCount,
     operationsExecuted: active.map((n) => n.label),
@@ -935,6 +1130,7 @@ export async function verifyOutputPdf(params: {
       metadataStripped,
       operationsApplied,
       downloadable,
+      operationChecks,
     },
   };
 }
@@ -1032,10 +1228,12 @@ export async function runBatchPipeline(
           outputName: "—",
           originalSize: f.size,
           finalSize: 0,
+          savedBytes: 0,
+          savedPercent: 0,
           inputPages: f.pageCount,
           outputPages: 0,
           operationsExecuted: [],
-          status: "failed",
+          status: "FAIL",
           errors: [msg],
           warnings: [],
           durationMs: Math.round(performance.now() - tFile),
@@ -1046,6 +1244,7 @@ export async function runBatchPipeline(
             metadataStripped: null,
             operationsApplied: false,
             downloadable: false,
+            operationChecks: [],
           },
         });
       });

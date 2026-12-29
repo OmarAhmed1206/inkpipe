@@ -84,10 +84,10 @@ export const NODE_CATALOG: NodeMeta[] = [
   },
   {
     type: "redact",
-    label: "Black-Out Redact",
-    shortDesc: "Permanently cover sensitive IDs, prices, or phone numbers",
+    label: "Visual Mask / Redact",
+    shortDesc: "Mask sensitive text visually or burn-in via rasterization",
     friendlyExplanation:
-      "Place solid black-out boxes directly on the live page preview to hide confidential text, signatures, or national IDs before sharing—and add multiple boxes if needed.",
+      "Visual Mask mode draws opaque black boxes (fast, keeps vector text). Permanent Raster Burn-In flattens the page to an image so underlying text cannot be copied (reduces text sharpness).",
     allowMultiple: true,
     tier: "pro",
     category: "annotate",
@@ -98,6 +98,7 @@ export const NODE_CATALOG: NodeMeta[] = [
       widthMm: 60,
       heightMm: 12,
       applyTo: "first",
+      mode: "mask",
     },
   },
   {
@@ -279,14 +280,14 @@ export const NODE_CATALOG: NodeMeta[] = [
   {
     type: "compress",
     label: "Compress PDF",
-    shortDesc: "Optimize PDF streams & shrink file size locally",
+    shortDesc: "Shrink PDF size via lossless streams, image recompression, or raster",
     friendlyExplanation:
-      "Rebuilds PDF object streams cleanly to trim bloat—or optionally raster-compresses heavy scanned pages—without uploading your file.",
+      "Lossless mode strips unused PDF bloat while keeping crisp vector text. Balanced mode also downscales & recompresses embedded photos. Strong Raster mode shrinks scanned PDFs aggressively (removes selectable text).",
     allowMultiple: false,
     tier: "free",
     category: "transform",
     accent: "#0ea5e9",
-    defaultConfig: { mode: "stream", quality: 0.78 },
+    defaultConfig: { mode: "recompress", level: "balanced", quality: 0.72 },
   },
   {
     type: "crop",
